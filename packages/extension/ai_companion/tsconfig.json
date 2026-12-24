@@ -1,0 +1,12 @@
+{
+	"extends": "../../../tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"skipLibCheck": true,
+		"allowImportingTsExtensions": true,
+		"paths": {
+			"noname": ["./src/env.d.ts"]
+		}
+	},
+	"include": ["src/**/*.ts"]
+}

@@ -7,3 +7,11 @@
 !欢乐卡牌/**
 !玩点论杀/**
 !英雄杀/**
+!reconstruct_sgs/
+!reconstruct_sgs/**
+!ai_companion/
+!ai_companion/**
+!diy_sandbox/
+!diy_sandbox/**
+**/node_modules/
+**/pnpm-lock.yaml
