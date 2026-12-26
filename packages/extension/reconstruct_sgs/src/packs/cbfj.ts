@@ -706,87 +706,52 @@ export const cbfjPack: PackBundle = {
 			marktext: "图",
 			init(player) {
 				player.storage.diy_tuzhi_num = 3;
-				player.storage.diy_tuzhi_roundDiscards = [];
-				player.storage.diy_tuzhi_roundViewed = [];
 				player.storage.diy_tuzhi_pool = [];
 			},
 			intro: {
 				content(storage, player) {
 					const n = player.storage.diy_tuzhi_num ?? 3;
-					const valid = ((player.storage.diy_tuzhi_pool ?? []) as Card[]).filter(c => get.position(c, true) === "d");
-					return `当前观看牌数上限：${n}/7<br>本回合活动观看池（${valid.length}张）：${valid.length ? get.translation(valid) : "无"}`;
+					const valid = ((player.storage.diy_tuzhi_pool ?? []) as Card[]).filter(c => c && get.position(c, true) === "d");
+					return `当前图志池容量：${valid.length}/${n}（上限7）<br>观看池：${valid.length ? get.translation(valid) : "无"}`;
 				},
 			},
-			filter(event, player) {
-				const roundDiscards: string[] = player.storage.diy_tuzhi_roundDiscards ?? [];
-				const roundViewed: string[] = player.storage.diy_tuzhi_roundViewed ?? [];
-				if (!roundDiscards.length) {
-					return false;
-				}
-				const pile = Array.from(ui.discardPile.childNodes) as Card[];
-				return pile.some(c => roundDiscards.includes(c.cardid) && !roundViewed.includes(c.cardid));
-			},
-			async content(event, trigger, player) {
-				const roundDiscards: string[] = player.storage.diy_tuzhi_roundDiscards ?? [];
-				const roundViewed: string[] = Array.isArray(player.storage.diy_tuzhi_roundViewed)
-					? player.storage.diy_tuzhi_roundViewed
-					: [];
-				const pool: Card[] = Array.isArray(player.storage.diy_tuzhi_pool) ? player.storage.diy_tuzhi_pool : [];
+			refillPool(player: Player): Card[] {
 				const n: number = player.storage.diy_tuzhi_num ?? 3;
-				const pile = Array.from(ui.discardPile.childNodes) as Card[];
-				const available = pile.filter(c => roundDiscards.includes(c.cardid) && !roundViewed.includes(c.cardid));
-				if (!available.length) {
-					return;
+				const prev: Card[] = Array.isArray(player.storage.diy_tuzhi_pool) ? player.storage.diy_tuzhi_pool : [];
+				// 保留仍在弃牌堆中的原有观看牌（一直不变，严格不超过当前上限 n）
+				const pool = prev.filter(c => c && get.position(c, true) === "d").slice(0, n);
+				const need = n - pool.length;
+				if (need > 0) {
+					const pile = Array.from(ui.discardPile.childNodes) as Card[];
+					const candidates = pile.filter(c => c && !pool.includes(c));
+					if (candidates.length) {
+						const added = candidates
+							.slice()
+							.sort(() => Math.random() - 0.5)
+							.slice(0, Math.min(need, candidates.length));
+						pool.push(...added);
+					}
 				}
-				const picked = available
-					.slice()
-					.sort(() => Math.random() - 0.5)
-					.slice(0, Math.min(n, available.length));
-				for (const c of picked) {
-					roundViewed.add(c.cardid);
-					pool.add(c);
-				}
-				player.storage.diy_tuzhi_roundViewed = roundViewed;
 				player.storage.diy_tuzhi_pool = pool;
 				player.markSkill("diy_tuzhi");
-				await player.viewCards("图志", picked);
+				return pool;
 			},
-			group: ["diy_tuzhi_track", "diy_tuzhi_match", "diy_tuzhi_roundClear", "diy_tuzhi_phaseClear"],
+			filter(event, player) {
+				const pool = ((player.storage.diy_tuzhi_pool ?? []) as Card[]).filter(c => c && get.position(c, true) === "d");
+				if (pool.length > 0) {
+					return true;
+				}
+				return ui.discardPile.childNodes.length > 0;
+			},
+			async content(event, trigger, player) {
+				const pool: Card[] = (lib.skill.diy_tuzhi as any).refillPool(player);
+				if (!pool.length) {
+					return;
+				}
+				await player.viewCards("图志", pool);
+			},
+			group: ["diy_tuzhi_match"],
 			subSkill: {
-				track: {
-					trigger: {
-						global: ["cardsDiscardAfter", "loseAfter", "loseAsyncAfter"],
-					},
-					silent: true,
-					filter(event) {
-						const raw: Card[] = [];
-						if (Array.isArray(event.cards)) {
-							raw.push(...event.cards);
-						}
-						for (const p of game.players) {
-							raw.push(...(event.getl?.(p)?.cards2 ?? []));
-						}
-						return raw.some(c => get.position(c, true) === "d");
-					},
-					async content(event, trigger, player) {
-						const roundDiscards: string[] = Array.isArray(player.storage.diy_tuzhi_roundDiscards)
-							? player.storage.diy_tuzhi_roundDiscards
-							: [];
-						const raw: Card[] = [];
-						if (Array.isArray(trigger.cards)) {
-							raw.push(...trigger.cards);
-						}
-						for (const p of game.players) {
-							raw.push(...(trigger.getl?.(p)?.cards2 ?? []));
-						}
-						for (const c of raw) {
-							if (c && get.position(c, true) === "d") {
-								roundDiscards.add(c.cardid);
-							}
-						}
-						player.storage.diy_tuzhi_roundDiscards = roundDiscards;
-					},
-				},
 				match: {
 					audio: "lianhuan",
 					trigger: {
@@ -888,34 +853,26 @@ export const cbfjPack: PackBundle = {
 						if (doGrow && (player.storage.diy_tuzhi_num ?? 3) < 7) {
 							player.storage.diy_tuzhi_num = Math.min(7, (player.storage.diy_tuzhi_num ?? 3) + 1);
 						}
-						player.markSkill("diy_tuzhi");
-					},
-				},
-				roundClear: {
-					trigger: {
-						global: "roundStart",
-					},
-					silent: true,
-					async content(event, trigger, player) {
-						player.storage.diy_tuzhi_roundDiscards = [];
-						player.storage.diy_tuzhi_roundViewed = [];
-					},
-				},
-				phaseClear: {
-					trigger: {
-						global: "phaseAfter",
-					},
-					silent: true,
-					async content(event, trigger, player) {
-						player.storage.diy_tuzhi_pool = [];
-						player.markSkill("diy_tuzhi");
+						// 消耗或扩容后立即随机补进弃牌堆新牌填满空位
+						(lib.skill.diy_tuzhi as any).refillPool(player);
 					},
 				},
 			},
 			ai: {
 				order: 9.5,
 				result: {
-					player: 1,
+					player(player) {
+						// AI 仅在观看池未满且弃牌堆有新牌可补入时才点击【图志】，防止满池无限重看死循环
+						const n = player.storage.diy_tuzhi_num ?? 3;
+						const valid = ((player.storage.diy_tuzhi_pool ?? []) as Card[]).filter(
+							c => c && get.position(c, true) === "d"
+						);
+						if (valid.length >= n) {
+							return 0;
+						}
+						const pile = Array.from(ui.discardPile.childNodes) as Card[];
+						return pile.some(c => c && !valid.includes(c)) ? 1 : 0;
+					},
 				},
 				threaten: 1.8,
 			},
