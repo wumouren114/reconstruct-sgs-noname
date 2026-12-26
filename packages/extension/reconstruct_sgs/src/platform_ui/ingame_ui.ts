@@ -523,6 +523,85 @@ function mountBottomLeftPropsAndChat(): void {
 	}
 }
 
+const SUIT_GLYPH: Record<string, string> = {
+	heart: "♥",
+	diamond: "♦",
+	spade: "♠",
+	club: "♣",
+};
+
+function formatCardNumber(n: number | undefined): string {
+	if (!n) {
+		return "";
+	}
+	if (n === 1) {
+		return "A";
+	}
+	if (n === 11) {
+		return "J";
+	}
+	if (n === 12) {
+		return "Q";
+	}
+	if (n === 13) {
+		return "K";
+	}
+	return String(n);
+}
+
+function refreshAllJudgePills(): void {
+	if (!document.body.classList.contains("diy-platform-ingame")) {
+		return;
+	}
+	const players = game.players || [];
+	for (let i = 0; i < players.length; i++) {
+		const judgeNode = players[i]?.node?.judges as HTMLElement | undefined;
+		if (!judgeNode) {
+			continue;
+		}
+		const children = judgeNode.children;
+		for (let j = 0; j < children.length; j++) {
+			const card = children[j] as any;
+			if (!card || !card.classList?.contains("card")) {
+				continue;
+			}
+			const suit = get.suit(card) || card.suit || "";
+			const num = formatCardNumber(get.number(card) || card.number);
+			const isRed = suit === "heart" || suit === "diamond";
+			const glyph = SUIT_GLYPH[suit] || "";
+			const origName = get.translation(card.name) || card.name || "";
+			const viewAs = card.viewAs;
+			let label = origName;
+			if (viewAs === "diy_xjyh_dezheng_trick") {
+				label = `德·${origName}`;
+			} else if (viewAs && viewAs !== card.name) {
+				const vName = get.translation(viewAs) || viewAs;
+				label = `${vName}(${origName})`;
+			}
+			const sig = `${glyph}${num}|${label}`;
+			let pill = card.querySelector(":scope > .diy-judge-pill") as HTMLElement | null;
+			if (!pill) {
+				pill = document.createElement("span");
+				pill.className = "diy-judge-pill";
+				card.appendChild(pill);
+			}
+			if (pill.dataset.sig !== sig) {
+				pill.dataset.sig = sig;
+				pill.innerHTML = `<span class="${isRed ? "diy-judge-suit-red" : "diy-judge-suit-black"}">${glyph}${num}</span><span>${label}</span>`;
+				card.title = `${glyph}${num} ${label}`;
+			}
+		}
+	}
+}
+
+function mountJudgeZoneEnhancer(): void {
+	if ((window as any)._diyJudgeTimer) {
+		return;
+	}
+	(window as any)._diyJudgeTimer = setInterval(refreshAllJudgePills, 350);
+	refreshAllJudgePills();
+}
+
 export function installInGamePlatformUI(_room: RoomConfig): void {
 	document.body.classList.add("diy-platform-ingame");
 	applyTableZoom();
@@ -530,4 +609,5 @@ export function installInGamePlatformUI(_room: RoomConfig): void {
 	registerOpeningMulliganSkill();
 	mountTopRightMenu();
 	mountBottomLeftPropsAndChat();
+	mountJudgeZoneEnhancer();
 }

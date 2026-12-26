@@ -69,6 +69,93 @@ body.diy-platform-ingame #arena:not(.chess) #handcards1 {
 	width: calc(100% - 255px) !important;
 }
 
+/* 判定区牌清晰外显在角色框上方（含花色、点数、牌名及羊祜【德政】原牌名），方便羊祜/周瑜等直观看牌与点击操作 */
+body.diy-platform-ingame .player > .judges {
+	left: -4px !important;
+	right: -4px !important;
+	top: auto !important;
+	bottom: calc(100% + 4px) !important;
+	width: auto !important;
+	height: auto !important;
+	display: flex !important;
+	flex-wrap: wrap !important;
+	align-items: center !important;
+	gap: 4px !important;
+	z-index: 12 !important;
+	pointer-events: auto !important;
+}
+body.diy-platform-ingame .player[data-position="0"] > .judges {
+	justify-content: flex-end !important;
+	bottom: calc(100% + 6px) !important;
+	right: 0 !important;
+	left: auto !important;
+	min-width: 170px !important;
+}
+body.diy-platform-ingame .player > .judges > .card {
+	position: relative !important;
+	left: auto !important;
+	top: auto !important;
+	transform: none !important;
+	width: auto !important;
+	min-width: 68px !important;
+	max-width: 140px !important;
+	height: 24px !important;
+	padding: 0 7px !important;
+	margin: 0 !important;
+	border-radius: 5px !important;
+	border: 1.5px solid rgba(226, 186, 102, 0.9) !important;
+	background: linear-gradient(180deg, rgba(54, 34, 18, 0.94), rgba(28, 17, 9, 0.96)) !important;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.58) !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	overflow: visible !important;
+	cursor: pointer !important;
+	pointer-events: auto !important;
+	transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease !important;
+}
+body.diy-platform-ingame .player > .judges > .card > .image,
+body.diy-platform-ingame .player > .judges > .card > .background,
+body.diy-platform-ingame .player > .judges > .card > .name,
+body.diy-platform-ingame .player > .judges > .card > .info,
+body.diy-platform-ingame .player > .judges > .card > .gaintag {
+	display: none !important;
+}
+body.diy-platform-ingame .player > .judges > .card > .diy-judge-pill {
+	position: static !important;
+	display: inline-flex !important;
+	align-items: center !important;
+	gap: 3px !important;
+	font-family: var(--diy-font) !important;
+	font-size: 13px !important;
+	font-weight: 800 !important;
+	line-height: 1 !important;
+	white-space: nowrap !important;
+	color: #f8ebd0 !important;
+	text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9) !important;
+	pointer-events: none !important;
+}
+body.diy-platform-ingame .player > .judges > .card > .diy-judge-pill .diy-judge-suit-red {
+	color: #ff6b6b !important;
+}
+body.diy-platform-ingame .player > .judges > .card > .diy-judge-pill .diy-judge-suit-black {
+	color: #e8e0cf !important;
+}
+body.diy-platform-ingame .player > .judges > .card.selectable {
+	border-color: #ffe285 !important;
+	box-shadow: 0 0 10px rgba(255, 222, 118, 0.9), 0 2px 6px rgba(0, 0, 0, 0.6) !important;
+	transform: translateY(-2px) !important;
+}
+body.diy-platform-ingame .player > .judges > .card.selected {
+	border-color: #ff9f43 !important;
+	background: linear-gradient(180deg, rgba(162, 54, 24, 0.96), rgba(98, 28, 12, 0.98)) !important;
+	box-shadow: 0 0 12px rgba(255, 168, 68, 0.95) !important;
+	transform: translateY(-4px) scale(1.06) !important;
+}
+.card > .diy-judge-pill {
+	display: none !important;
+}
+
 /* 所有带技能标记的牌（仁/连/兴业/怒/化身/威骑/工巧/幕/敕等）在牌面居中下方醒目展示红底金字横幅 */
 .card > .gaintag {
 	left: 3px !important;
