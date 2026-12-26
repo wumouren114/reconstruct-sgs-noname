@@ -361,7 +361,7 @@ export const jbhcPack: PackBundle = {
 				);
 
 				if (res.bool) {
-					const c1: Card | undefined = res.card1;
+					const c1: Card | undefined = res.player ?? res.card1;
 					if (c1 && ["o", "d"].includes(get.position(c1, true)) && player.isIn()) {
 						const vcard = {
 							name: "sha",
@@ -372,21 +372,22 @@ export const jbhcPack: PackBundle = {
 						};
 						const validTargets = game.filterPlayer(t => t !== player && lib.filter.targetEnabled2(vcard, player, t));
 						if (validTargets.length) {
-							const tRes = await player
-								.chooseTarget({
-									prompt: `天义：你可以将${get.translation(c1)}当无距离次数限制的【杀】对至多两名角色使用`,
-									selectTarget: [1, Math.min(2, validTargets.length)],
-									filterTarget(card, player, t) {
-										return validTargets.includes(t);
-									},
-									ai(t) {
-										const eff = get.effect(t, vcard, player, player);
-										// 拼赢后尽量打满双目标覆盖率，对敌方给予额外正向加权
-										return eff + (get.attitude(player, t) < 0 && eff > 0 ? 2.5 : 0);
-									},
-								})
-								.forResult();
-							if (tRes?.bool && tRes.targets?.length) {
+							const tRes =
+								(await player
+									.chooseTarget({
+										prompt: `天义：你可以将${get.translation(c1)}当无距离次数限制的【杀】对至多两名角色使用`,
+										selectTarget: [1, Math.min(2, validTargets.length)],
+										filterTarget(card, player, t) {
+											return validTargets.includes(t);
+										},
+										ai(t) {
+											const eff = get.effect(t, vcard, player, player);
+											// 拼赢后尽量打满双目标覆盖率，对敌方给予额外正向加权
+											return eff + (get.attitude(player, t) < 0 && eff > 0 ? 2.5 : 0);
+										},
+									})
+									.forResult()) ?? {};
+							if (tRes.bool && tRes.targets?.length) {
 								await player.useCard({
 									card: vcard,
 									cards: [c1],
@@ -397,7 +398,7 @@ export const jbhcPack: PackBundle = {
 						}
 					}
 				} else {
-					const c2: Card | undefined = res.card2;
+					const c2: Card | undefined = res.target ?? res.card2;
 					if (c2 && ["o", "d"].includes(get.position(c2, true)) && player.isIn()) {
 						await player.gain({
 							cards: [c2],
