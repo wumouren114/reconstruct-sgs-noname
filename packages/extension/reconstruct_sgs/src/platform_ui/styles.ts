@@ -156,8 +156,11 @@ body.diy-platform-ingame .player > .judges > .card.selected {
 	display: none !important;
 }
 
-/* 所有带技能标记的牌（仁/连/兴业/怒/化身/威骑/工巧/幕/敕等）在牌面居中下方醒目展示红底金字横幅 */
-.card > .gaintag {
+/* 仅当牌面确实带有技能标记文本（非空 .gaintag）时才展示红底金字横幅，空 .gaintag 彻底隐藏避免普通牌出现红线 */
+.card > .gaintag:empty {
+	display: none !important;
+}
+.card > .gaintag:not(:empty) {
 	left: 3px !important;
 	right: 3px !important;
 	bottom: 26px !important;
