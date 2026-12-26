@@ -691,6 +691,20 @@ async function getExtensionList() {
 		await game.promises.saveConfig("extensions", extensions);
 	}
 
+	if (!/Headless/i.test(navigator.userAgent) || new URLSearchParams(location.search).get("diy_ui") === "1") {
+		if (!extensions.includes("reconstruct_sgs")) {
+			extensions.push("reconstruct_sgs");
+			await game.promises.saveConfig("extensions", extensions);
+		}
+		if (!toLoad.includes("reconstruct_sgs")) {
+			toLoad.push("reconstruct_sgs");
+		}
+		if (config.get("extension_reconstruct_sgs_enable") !== true) {
+			config.set("extension_reconstruct_sgs_enable", true);
+			await game.promises.saveConfig("extension_reconstruct_sgs_enable", true);
+		}
+	}
+
 	return toLoad;
 }
 

@@ -217,7 +217,7 @@ export const swylPack: PackBundle = {
 						}
 						// 2. 神张角可将任意张初始手牌交给任意名角色
 						while (player.hasCards("h") && game.hasPlayer(p => p !== player && p.isIn())) {
-							const { bool, cards, targets } = await player
+							const { bool, cards, targets } = (await player
 								.chooseCardTarget({
 									prompt: "亡语：你可以将任意张初始手牌交给一名其他角色（点击取消结束分配）",
 									position: "h",
@@ -230,7 +230,7 @@ export const swylPack: PackBundle = {
 										return get.attitude(player, target);
 									},
 								})
-								.forResult();
+								.forResult()) ?? {};
 							if (!bool || !cards?.length || !targets?.length) {
 								break;
 							}
@@ -484,16 +484,16 @@ export const swylPack: PackBundle = {
 					if (!usable.length) {
 						break;
 					}
-					const { bool, links } = await player
+					const { bool, links } = (await player
 						.chooseCardButton({
 							prompt: "推陈：可以使用其中任意张牌（遵守距离与次数限制）",
 							cards: usable,
-							selectButton: 1,
+							select: 1,
 							ai(button) {
 								return player.getUseValue(button.link);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (!bool || !links?.length) {
 						break;
 					}
@@ -567,16 +567,16 @@ export const swylPack: PackBundle = {
 				if (!candidates.length) {
 					return;
 				}
-				const { bool, links } = await player
+				const { bool, links } = (await player
 					.chooseCardButton({
 						prompt: "破晓：选择一张展示牌视为使用之",
 						cards: candidates,
-						selectButton: 1,
+						select: 1,
 						ai(button) {
 							return player.getUseValue({ name: button.link.name, nature: button.link.nature, isCard: true });
 						},
 					})
-					.forResult();
+					.forResult()) ?? {};
 				if (bool && links?.length) {
 					const picked: Card = links[0];
 					if (!Array.isArray(player.storage.diy_swyl_poxiao_names)) {

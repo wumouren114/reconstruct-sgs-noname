@@ -21,10 +21,19 @@ export const sftxPack: PackBundle = {
 			isZhugong: true,
 			img: "extension/reconstruct_sgs/image/character/diy_sftx_liubei.webp",
 		},
+		diy_sftx_caocao: {
+			sex: "male",
+			group: "wei",
+			hp: 4,
+			skills: ["diy_dingzhi", "diy_caiji", "diy_chuansi"],
+			isZhugong: true,
+			img: "extension/reconstruct_sgs/image/character/diy_sftx_caocao.webp",
+		},
 	},
 	characterTitle: {
 		diy_sftx_sunquan: "权御江表",
 		diy_sftx_liubei: "昭烈帝",
+		diy_sftx_caocao: "魏武雄心",
 	},
 	skill: {
 		diy_sftx_tongye: {
@@ -54,7 +63,7 @@ export const sftxPack: PackBundle = {
 						return (event.name !== "phase" || game.phaseNumber === 0) && player.hasCards("he", card => lib.filter.cardDiscardable(card, player));
 					},
 					async content(event, trigger, player) {
-						const { bool, cards } = await player
+						const { bool, cards } = (await player
 							.chooseToDiscard({
 								prompt: "统业：你可以弃置任意张牌并摸等量的牌",
 								position: "he",
@@ -63,7 +72,7 @@ export const sftxPack: PackBundle = {
 									return 6 - get.value(card);
 								},
 							})
-							.forResult();
+							.forResult()) ?? {};
 						if (bool && cards?.length) {
 							await player.draw(cards.length);
 						}
@@ -99,17 +108,17 @@ export const sftxPack: PackBundle = {
 						}
 						let chosen = available.slice(0, count);
 						if (available.length > count) {
-							const { bool, links } = await player
+							const { bool, links } = (await player
 								.chooseCardButton({
 									prompt: `统业：选择${count}张牌置于武将牌上作为“业”`,
 									cards: available,
-									selectButton: count,
+									select: count,
 									forced: true,
 									ai(button) {
 										return get.value(button.link, player);
 									},
 								})
-								.forResult();
+								.forResult()) ?? {};
 							if (bool && links?.length) {
 								chosen = links;
 							}
@@ -135,17 +144,17 @@ export const sftxPack: PackBundle = {
 						while (player.getExpansions("diy_sftx_tongye").length >= 8) {
 							const exps = player.getExpansions("diy_sftx_tongye");
 							const removeNum = Math.ceil(exps.length / 2);
-							const { bool, links } = await player
+							const { bool, links } = (await player
 								.chooseCardButton({
 									prompt: `统业：“业”已达8张，移出${removeNum}张“业”并摸两张牌`,
 									cards: exps,
-									selectButton: removeNum,
+									select: removeNum,
 									forced: true,
 									ai(button) {
 										return 10 - get.value(button.link, player);
 									},
 								})
-								.forResult();
+								.forResult()) ?? {};
 							const toRemove = bool && links?.length ? links : exps.slice(0, removeNum);
 							await player.loseToDiscardpile({ cards: toRemove });
 							await player.draw(2);
@@ -214,7 +223,8 @@ export const sftxPack: PackBundle = {
 			},
 			prompt: "选择一张“业”，视为使用此牌并将其移出“业”",
 			check(card) {
-				return 8 - get.value(card);
+				const player = get.player();
+				return player.getUseValue(get.autoViewAs(card, []));
 			},
 			subSkill: {
 				zhiheng: {
@@ -236,6 +246,9 @@ export const sftxPack: PackBundle = {
 						return player.hasCards("he", card => lib.filter.cardDiscardable(card, player));
 					},
 					async cost(event, trigger, player) {
+						const inJudge = trigger.getParent("phaseJudge")?.name === "phaseJudge";
+						const curYe = player.getExpansions("diy_sftx_tongye").length;
+						const totalDiscardable = player.countDiscardableCards(player, "he");
 						event.result = await player
 							.chooseToDiscard({
 								prompt: "纵横：你可以先发动一次“制衡”（弃置任意张牌并摸等量张牌）",
@@ -243,10 +256,24 @@ export const sftxPack: PackBundle = {
 								selectCard: [1, Infinity],
 								chooseonly: true,
 								ai(card) {
-									if (player.countCards("h") <= 1 && player.getExpansions("diy_sftx_tongye").length >= 4) {
+									// 判定阶段除非判定区有乐且手里无无懈，否则留到出牌阶段摸2牌后再制衡
+									if (inJudge && (!player.hasJudge("lebu") || player.hasCards("h", "wuxie"))) {
 										return 0;
 									}
-									return 5.5 - get.value(card);
+									if (player.countCards("h") <= 1 && curYe >= 4) {
+										return 0;
+									}
+									const selected = ui.selected.cards.length;
+									// 若“业”>=6 且可凑满 8 张触发额外摸 2 牌，提高弃牌阈值冲 8
+									const needFor8 = Math.max(0, 2 * (8 - curYe));
+									if (curYe >= 6 && totalDiscardable >= needFor8 && selected < needFor8) {
+										return 6.8 - get.value(card);
+									}
+									// 凑偶数张弃牌（每 2 张白赚 1 张可用“业”牌）
+									if (selected % 2 === 1 && !((card.name === "tao" || card.name === "jiu") && player.isDamaged()) && card.name !== "wuzhong") {
+										return 7.2 - get.value(card);
+									}
+									return 6.2 - get.value(card);
 								},
 							})
 							.forResult();
@@ -265,7 +292,26 @@ export const sftxPack: PackBundle = {
 				},
 			},
 			ai: {
-				order: 7,
+				order(item, player) {
+					const exps = player.getExpansions("diy_sftx_tongye");
+					let best = 0;
+					for (const c of exps) {
+						const vcard = get.autoViewAs(c, []);
+						if (player.getUseValue(vcard) > 0) {
+							const ord = get.order(vcard, player) || 4;
+							if (ord > best) {
+								best = ord;
+							}
+						}
+					}
+					return best;
+				},
+				result: {
+					player(player) {
+						const exps = player.getExpansions("diy_sftx_tongye");
+						return exps.some(c => player.getUseValue(get.autoViewAs(c, [])) > 0) ? 1.5 : 0;
+					},
+				},
 				threaten: 1.8,
 				save: true,
 				respondSha: true,
@@ -313,7 +359,7 @@ export const sftxPack: PackBundle = {
 			},
 			async content(event, trigger, player) {
 				const target = trigger.player;
-				const { bool, cards } = await target
+				const { bool, cards } = (await target
 					.chooseCard({
 						prompt: `御麾：选择一张牌置入${get.translation(player)}的“业”`,
 						position: "he",
@@ -323,7 +369,7 @@ export const sftxPack: PackBundle = {
 							return 6 - get.value(card);
 						},
 					})
-					.forResult();
+					.forResult()) ?? {};
 				if (bool && cards?.length) {
 					await player.addToExpansion({
 						cards,
@@ -333,7 +379,7 @@ export const sftxPack: PackBundle = {
 					});
 				}
 				if (target.isIn() && target.hasCards("he", card => lib.filter.cardDiscardable(card, target))) {
-					const res = await target
+					const res = (await target
 						.chooseToDiscard({
 							prompt: "御麾：你可以弃置至多3张牌并摸等量的牌",
 							position: "he",
@@ -342,7 +388,7 @@ export const sftxPack: PackBundle = {
 								return 6 - get.value(card);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (res.bool && res.cards?.length) {
 						await target.draw(res.cards.length);
 					}
@@ -368,7 +414,7 @@ export const sftxPack: PackBundle = {
 						await player.draw(5);
 						const putCount = Math.min(5, player.countCards("h"));
 						if (putCount > 0) {
-							const { bool, cards } = await player
+							const { bool, cards } = (await player
 								.chooseCard({
 									prompt: `仁望：选择${putCount}张手牌置于牌堆顶`,
 									position: "h",
@@ -378,26 +424,23 @@ export const sftxPack: PackBundle = {
 										return 8 - get.value(card);
 									},
 								})
-								.forResult();
+								.forResult()) ?? {};
 							const toPut: Card[] = bool && cards?.length ? cards.slice() : player.getCards("h").slice(0, putCount);
 							if (toPut.length) {
 								await player.lose({
 									cards: toPut,
 									position: ui.ordering,
 								});
-								let ordered = toPut;
+								// 先将选中的至多 5 张牌置入牌堆顶，再用原生 chooseToGuanxing(count) 完整展示全部 5 张供调整顺序
+								for (let i = toPut.length - 1; i >= 0; i--) {
+									ui.cardPile.insertBefore(toPut[i], ui.cardPile.firstChild);
+								}
 								if (toPut.length > 1) {
-									const gRes = await player
-										.chooseToGuanxing(toPut)
-										.set("prompt", "仁望：调整这五张牌置于牌堆顶的顺序（仅上方顺序有效）")
+									await player
+										.chooseToGuanxing(toPut.length)
+										.set("prompt", `仁望：调整这${toPut.length}张牌置于牌堆顶的顺序（仅上方顺序有效）`)
 										.set("nobottom", true)
 										.forResult();
-									if (gRes.bool && gRes.moved?.[0]?.length) {
-										ordered = gRes.moved[0];
-									}
-								}
-								for (let i = ordered.length - 1; i >= 0; i--) {
-									ui.cardPile.insertBefore(ordered[i], ui.cardPile.firstChild);
 								}
 								game.updateRoundNumber();
 							}
@@ -405,7 +448,7 @@ export const sftxPack: PackBundle = {
 						if (!player.isIn() || player.maxHp <= 0) {
 							return;
 						}
-						const { bool: tBool, targets } = await player
+						const { bool: tBool, targets } = (await player
 							.chooseTarget({
 								prompt: `仁望：你可以选择至多${player.maxHp}名角色，视为对这些角色使用一张【五谷丰登】`,
 								selectTarget: [1, player.maxHp],
@@ -416,7 +459,7 @@ export const sftxPack: PackBundle = {
 									return get.attitude(player, target);
 								},
 							})
-							.forResult();
+							.forResult()) ?? {};
 						if (tBool && targets?.length) {
 							await player.useCard({
 								card: { name: "wugu", isCard: true },
@@ -504,7 +547,7 @@ export const sftxPack: PackBundle = {
 				const opt2 = "2.交给一名其他角色任意张“仁”";
 				let chosen = canOpt1 ? opt1 : opt2;
 				if (canOpt1 && canOpt2) {
-					const { control } = await player
+					const { control } = (await player
 						.chooseControl([opt1, opt2])
 						.set("prompt", "纳贤：选择一项执行")
 						.set("ai", () => {
@@ -514,13 +557,13 @@ export const sftxPack: PackBundle = {
 							}
 							return opt1;
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (control) {
 						chosen = control;
 					}
 				}
 				if (chosen === opt1 && canOpt1) {
-					const { bool, cards } = await player
+					const { bool, cards } = (await player
 						.chooseCard({
 							prompt: "纳贤：将至多两张手牌标记为“仁”（本回合此项失效）",
 							position: "h",
@@ -532,7 +575,7 @@ export const sftxPack: PackBundle = {
 								return 7 - get.value(card);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (bool && cards?.length) {
 						player.storage.diy_sftx_naxian_opt1_used = true;
 						for (const c of cards) {
@@ -543,7 +586,7 @@ export const sftxPack: PackBundle = {
 						game.log(player, "将", cards.length, "张手牌标记为了“仁”");
 					}
 				} else if (chosen === opt2 && canOpt2) {
-					const { bool, cards, targets } = await player
+					const { bool, cards, targets } = (await player
 						.chooseCardTarget({
 							prompt: "纳贤：选择任意张“仁”交给一名其他角色",
 							position: "h",
@@ -553,13 +596,16 @@ export const sftxPack: PackBundle = {
 							},
 							filterTarget: lib.filter.notMe,
 							ai1(card) {
+								if (player.isDamaged()) {
+									return 10 - get.value(card);
+								}
 								return 8 - get.value(card);
 							},
 							ai2(target) {
 								return get.attitude(player, target);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (bool && cards?.length && targets?.length) {
 						const target = targets[0];
 						await player.give(cards, target);
@@ -626,11 +672,18 @@ export const sftxPack: PackBundle = {
 				result: {
 					player(player) {
 						const hasFriend = game.hasPlayer(p => p !== player && p.isIn() && get.attitude(player, p) > 0);
-						const renCount = player.getCards("h", c => Boolean(c.storage?.diy_sftx_ren || c.hasGaintag("diy_sftx_ren"))).length;
-						if (renCount > 0 && hasFriend) {
+						if (!hasFriend) {
+							return 0;
+						}
+						const giveThreshold = player.isDamaged() ? 10 : 8;
+						const canGiveRen = player.hasCards("h", c => Boolean(c.storage?.diy_sftx_ren || c.hasGaintag("diy_sftx_ren")) && get.value(c) < giveThreshold);
+						if (canGiveRen) {
 							return 2;
 						}
-						if (!player.storage.diy_sftx_naxian_opt1_used && player.countCards("h") >= 2 && hasFriend) {
+						const canMark =
+							!player.storage.diy_sftx_naxian_opt1_used &&
+							player.hasCards("h", c => !c.storage?.diy_sftx_ren && !c.hasGaintag("diy_sftx_ren") && get.value(c) < 7);
+						if (canMark && player.countCards("h") >= 2) {
 							return 1.5;
 						}
 						return 0;
@@ -669,7 +722,7 @@ export const sftxPack: PackBundle = {
 					return;
 				}
 				controls.push("cancel2");
-				const { control } = await player
+				const { control } = (await player
 					.chooseControl(controls)
 					.set("prompt", `激将：对${get.translation(shu)}选择一项`)
 					.set("ai", () => {
@@ -682,7 +735,7 @@ export const sftxPack: PackBundle = {
 						}
 						return "cancel2";
 					})
-					.forResult();
+					.forResult()) ?? {};
 				event.result = {
 					bool: control !== "cancel2",
 					targets: [shu],
@@ -709,7 +762,7 @@ export const sftxPack: PackBundle = {
 						await shu.give(nonRens, player);
 					}
 				} else {
-					const { bool, targets } = await player
+					const { bool, targets } = (await player
 						.chooseTarget({
 							prompt: `激将：为${get.translation(shu)}指定一名无距离限制的【杀】的目标`,
 							filterTarget(card, player, target) {
@@ -720,7 +773,7 @@ export const sftxPack: PackBundle = {
 								return get.effect(target, { name: "sha", isCard: true }, shu, player);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (bool && targets?.length && shu.isIn()) {
 						await shu.useCard({
 							card: { name: "sha", isCard: true },
@@ -732,6 +785,399 @@ export const sftxPack: PackBundle = {
 			},
 			ai: {
 				threaten: 1.6,
+			},
+		},
+
+		// ================= 曹操 =================
+		diy_dingzhi: {
+			audio: "jianxiong",
+			forced: true,
+			mark: true,
+			marktext: "鼎",
+			derivation: ["jianxiong"],
+			intro: {
+				content(storage, player) {
+					const tiers = player.storage.diy_dingzhi_tiers ?? { t3: false, t2: false, t1: false };
+					const unlocked: string[] = [];
+					if (tiers.t3) {
+						unlocked.push("3人档：奸雄");
+					}
+					if (tiers.t2) {
+						unlocked.push("2人档：伤害+1");
+					}
+					if (tiers.t1) {
+						unlocked.push("1人档：用牌无次数限制");
+					}
+					const tierText = unlocked.length ? `<br>已解锁：${unlocked.join("、")}` : "";
+					if (!Array.isArray(storage) || !storage.length) {
+						return `尚未选择鼎足${tierText}`;
+					}
+					if (player === game.me) {
+						const aliveCount = storage.filter((p: Player) => p.isAlive()).length;
+						return `鼎足角色：${get.translation(storage)}（当前存活 ${aliveCount} 名）${tierText}`;
+					}
+					return `已暗选鼎足${tierText}`;
+				},
+			},
+			mod: {
+				cardUsable(card, player) {
+					if (player.storage.diy_dingzhi_tiers?.t1) {
+						return Infinity;
+					}
+				},
+			},
+			async syncTiers(player: Player) {
+				const dingzu: Player[] = player.storage.diy_dingzhi ?? [];
+				if (!dingzu.length) {
+					return;
+				}
+				if (!player.storage.diy_dingzhi_tiers) {
+					player.storage.diy_dingzhi_tiers = { t3: false, t2: false, t1: false };
+				}
+				const tiers = player.storage.diy_dingzhi_tiers;
+				const aliveCount = dingzu.filter(p => p.isAlive()).length;
+				if (aliveCount <= 3 && !tiers.t3) {
+					tiers.t3 = true;
+					await player.addSkills("jianxiong");
+					game.log(player, "触发【鼎峙】3人档，永久获得【奸雄】");
+				}
+				if (aliveCount <= 2 && !tiers.t2) {
+					tiers.t2 = true;
+					game.log(player, "触发【鼎峙】2人档，本局造成的伤害+1");
+				}
+				if (aliveCount <= 1 && !tiers.t1) {
+					tiers.t1 = true;
+					game.log(player, "触发【鼎峙】1人档，本局使用牌无次数限制");
+				}
+				player.markSkill("diy_dingzhi");
+			},
+			group: ["diy_dingzhi_start", "diy_dingzhi_die", "diy_dingzhi_targeted", "diy_dingzhi_compare", "diy_dingzhi_damage"],
+			subSkill: {
+				start: {
+					audio: "jianxiong",
+					trigger: {
+						global: "phaseBefore",
+						player: "enterGame",
+					},
+					forced: true,
+					popup: false,
+					filter(event, player) {
+						if (event.name === "phase" && game.phaseNumber !== 0) {
+							return false;
+						}
+						if (Array.isArray(player.storage.diy_dingzhi) && player.storage.diy_dingzhi.length > 0) {
+							return false;
+						}
+						return game.countPlayer(p => p !== player && p.isAlive()) >= 2;
+					},
+					async content(event, trigger, player) {
+						const { bool, targets } = (await player
+							.chooseTarget({
+								prompt: "鼎峙：秘密选择两名其他角色，与你共同称为“鼎足”",
+								selectTarget: 2,
+								filterTarget: lib.filter.notMe,
+								forced: true,
+								ai(target) {
+									const att = get.attitude(player, target);
+									const threat = get.threaten(target);
+									return (att < 0 ? 5 : 1) + threat;
+								},
+							})
+							.forResult()) ?? {};
+						const picked: Player[] =
+							bool && targets?.length === 2
+								? targets.slice()
+								: game.filterPlayer(p => p !== player && p.isAlive()).slice(0, 2);
+						player.storage.diy_dingzhi = [player, ...picked];
+						player.storage.diy_dingzhi_tiers = { t3: false, t2: false, t1: false };
+						game.log(player, "发动了【鼎峙】，秘密选择了两名“鼎足”角色");
+						await lib.skill.diy_dingzhi.syncTiers(player);
+					},
+				},
+				die: {
+					audio: "jianxiong",
+					trigger: {
+						global: "dieAfter",
+					},
+					forced: true,
+					filter(event, player) {
+						const dingzu: Player[] = player.storage.diy_dingzhi ?? [];
+						return dingzu.includes(event.player);
+					},
+					async content(event, trigger, player) {
+						await lib.skill.diy_dingzhi.syncTiers(player);
+					},
+				},
+				targeted: {
+					audio: "jianxiong",
+					trigger: {
+						target: "useCardToTargeted",
+					},
+					forced: true,
+					filter(event, player) {
+						if (event.player === player) {
+							return false;
+						}
+						const dingzu: Player[] = player.storage.diy_dingzhi ?? [];
+						return dingzu.includes(event.player);
+					},
+					async content(event, trigger, player) {
+						await player.draw(1);
+					},
+				},
+				compare: {
+					audio: "jianxiong",
+					trigger: {
+						player: "compare",
+						target: "compare",
+					},
+					forced: true,
+					filter(event, player) {
+						if (event.player === player && event.iwhile) {
+							return false;
+						}
+						const dingzu: Player[] = player.storage.diy_dingzhi ?? [];
+						return dingzu.some(p => p.isAlive());
+					},
+					async content(event, trigger, player) {
+						const dingzu: Player[] = player.storage.diy_dingzhi ?? [];
+						const x = dingzu.filter(p => p.isAlive()).length;
+						if (x <= 0) {
+							return;
+						}
+						if (player === trigger.player) {
+							trigger.num1 += x;
+						} else {
+							trigger.num2 += x;
+						}
+						game.log(player, `的拼点牌点数+${x}`);
+					},
+				},
+				damage: {
+					audio: "jianxiong",
+					trigger: {
+						source: "damageBegin1",
+					},
+					forced: true,
+					filter(event, player) {
+						return Boolean(player.storage.diy_dingzhi_tiers?.t2);
+					},
+					async content(event, trigger) {
+						trigger.num++;
+					},
+				},
+			},
+			ai: {
+				threaten: 1.9,
+			},
+		},
+		diy_caiji: {
+			audio: "jianxiong",
+			enable: "phaseUse",
+			usable: 1,
+			group: ["diy_caiji_clear"],
+			filter(event, player) {
+				if (!player.hasCards("h")) {
+					return false;
+				}
+				const compared: Player[] = player.storage.diy_caiji_compared ?? [];
+				return game.hasPlayer(target => target !== player && player.canCompare(target) && !compared.includes(target));
+			},
+			filterTarget(card, player, target) {
+				const compared: Player[] = player.storage.diy_caiji_compared ?? [];
+				return target !== player && player.canCompare(target) && !compared.includes(target);
+			},
+			async content(event, trigger, player) {
+				const target = event.target;
+				if (!Array.isArray(player.storage.diy_caiji_compared)) {
+					player.storage.diy_caiji_compared = [];
+				}
+				player.storage.diy_caiji_compared.add(target);
+				while (true) {
+					if (!player.isIn() || !target.isIn() || !player.canCompare(target)) {
+						break;
+					}
+					const res = await player.chooseToCompare(target).forResult();
+					if (!res) {
+						break;
+					}
+					if (res.bool) {
+						if (player.isIn() && target.isIn() && player.canUse({ name: "sha", isCard: true }, target, false)) {
+							await player.useCard({
+								card: { name: "sha", isCard: true },
+								targets: [target],
+								addCount: false,
+							});
+						}
+						break;
+					} else if (!res.tie) {
+						let usedSha = false;
+						if (target.isIn() && player.isIn() && target.canUse({ name: "sha", isCard: true }, player, false)) {
+							const shaRes = await target
+								.chooseBool({
+									prompt: `猜忌：你拼点赢，是否视为对${get.translation(player)}使用一张【杀】？（若不使用，其摸两张牌且【猜忌】视为未发动过）`,
+								})
+								.set(
+									"ai",
+									() =>
+										get.attitude(target, player) < 0 &&
+										get.effect(player, { name: "sha", isCard: true }, target, target) > 0
+								)
+								.forResult();
+							if (shaRes?.bool) {
+								usedSha = true;
+								await target.useCard({
+									card: { name: "sha", isCard: true },
+									targets: [player],
+									addCount: false,
+								});
+							}
+						}
+						if (!usedSha && player.isIn()) {
+							await player.draw(2);
+							const stat = player.getStat("skill");
+							if (stat && typeof stat.diy_caiji === "number" && stat.diy_caiji > 0) {
+								stat.diy_caiji--;
+							}
+						}
+						break;
+					} else {
+						if (!player.isIn() || !target.isIn() || !player.canCompare(target)) {
+							break;
+						}
+						const againRes = await player
+							.chooseBool({
+								prompt: `猜忌：拼点均没赢，是否对${get.translation(target)}再次发动【猜忌】？`,
+							})
+							.set("ai", () => {
+								const att = get.attitude(player, target);
+								const myCards = player.getCards("h");
+								const maxNum = Math.max(...myCards.map((c: Card) => get.number(c) || 0), 0);
+								const bonus = (player.storage.diy_dingzhi ?? []).filter((p: Player) => p.isAlive()).length;
+								if (att < 0) {
+									if (myCards.length <= 1 && maxNum + bonus < 10) {
+										return false;
+									}
+									return maxNum + bonus >= 9 || myCards.length > target.countCards("h");
+								}
+								return att > 0 && myCards.length >= 2 && target.countCards("h") >= 2 && maxNum + bonus <= 7;
+							})
+							.forResult();
+						if (!againRes?.bool) {
+							break;
+						}
+						player.logSkill("diy_caiji", target);
+					}
+				}
+			},
+			subSkill: {
+				clear: {
+					trigger: {
+						global: "phaseAfter",
+					},
+					silent: true,
+					async content(event, trigger, player) {
+						player.storage.diy_caiji_compared = [];
+					},
+				},
+			},
+			ai: {
+				order: 7,
+				result: {
+					target(player, target) {
+						const att = get.attitude(player, target);
+						const maxNum = Math.max(...player.getCards("h").map((c: Card) => get.number(c) || 0), 0);
+						const bonus = (player.storage.diy_dingzhi ?? []).filter((p: Player) => p.isAlive()).length;
+						if (att < 0) {
+							if (maxNum + bonus >= 10) {
+								return get.effect(target, { name: "sha", isCard: true }, player, player) - 1;
+							}
+							return -0.5;
+						}
+						if (att > 0 && target.countCards("h") >= 2 && maxNum + bonus <= 7) {
+							return 1.5;
+						}
+						return 0;
+					},
+				},
+				threaten: 1.7,
+			},
+		},
+		diy_chuansi: {
+			audio: "hujia",
+			zhuSkill: true,
+			limited: true,
+			skillAnimation: true,
+			animationColor: "thunder",
+			trigger: {
+				player: "dieBefore",
+			},
+			filter(event, player) {
+				if (get.mode() !== "identity" || player.identity !== "zhu") {
+					return false;
+				}
+				return game.hasPlayer(target => target !== player && target.isAlive() && target.group === "wei");
+			},
+			async cost(event, trigger, player) {
+				event.result = await player
+					.chooseTarget({
+						prompt: "传嗣（主公技/限定技）：选择一名其他魏势力角色托付大业",
+						filterTarget(card, player, target) {
+							return target !== player && target.isAlive() && target.group === "wei";
+						},
+						ai(target) {
+							if (target.identityShown) {
+								if (target.identity === "zhong") {
+									return 10;
+								}
+								if (target.identity === "nei") {
+									return 5;
+								}
+								if (target.identity === "fan") {
+									return -10;
+								}
+							}
+							return get.attitude(player, target);
+						},
+					})
+					.forResult();
+			},
+			async content(event, trigger, player) {
+				player.awakenSkill(event.name);
+				const target = event.targets[0];
+				if (!target || !target.isAlive()) {
+					return;
+				}
+				if (target.identity === "fan") {
+					game.log(target, "实为反贼，", player, "【传嗣】失败，反贼阵营立即获胜！");
+					game.showIdentity();
+					const me = game.me._trueMe || game.me;
+					game.over(me.identity === "fan");
+					return;
+				}
+				if (target.identity === "zhong" || target.identity === "nei") {
+					await target.gainMaxHp(1);
+					await target.recover(1);
+					game.broadcastAll(
+						(newZhu, oldZhu) => {
+							newZhu.identity = "zhu";
+							game.zhu = newZhu;
+							newZhu.identityShown = true;
+							newZhu.setIdentity("zhu");
+							newZhu.isZhu = true;
+							oldZhu.identity = "zhong";
+							oldZhu.identityShown = true;
+							oldZhu.setIdentity("zhong");
+							oldZhu.isZhu = false;
+						},
+						target,
+						player
+					);
+					game.log(target, "继承大统，成为了新的主公！");
+				}
+			},
+			ai: {
+				threaten: 1.5,
 			},
 		},
 	},
@@ -757,5 +1203,15 @@ export const sftxPack: PackBundle = {
 		diy_sftx_jijiang_info:
 			"主公技，每轮限一次，一名其他蜀势力角色回合开始时，你可以选择一项：1.清除你手中所有的“仁”标记（须至少清除一张“仁”），令其将手中的全部非“仁”牌交给你；2.令其视为对你指定的一名角色使用一张无距离限制的【杀】。",
 		diy_sftx_ren: "仁",
+		diy_sftx_caocao: "曹操",
+		diy_dingzhi: "鼎峙",
+		diy_dingzhi_info:
+			"锁定技，游戏开始时，你秘密选择两名其他角色，与你共同称为“鼎足”。当你成为其他“鼎足”角色使用牌的目标后，你摸一张牌。你的拼点牌点数+X（X为场上存活的“鼎足”角色数）。根据场上存活的“鼎足”角色数，你永久获得对应效果（可叠加）：3名，获得【奸雄】；2名，你本局游戏造成的伤害+1；1名，你本局游戏使用牌无次数限制。",
+		diy_caiji: "猜忌",
+		diy_caiji_info:
+			"出牌阶段限一次，你可以与一名本回合未以此法拼点过的其他角色拼点：若你赢，你视为对其使用一张【杀】；若其赢，其可以视为对你使用一张【杀】，若其未如此做，你摸两张牌且此技能视为未发动过；若均没赢，你可以对其再发动一次此技能。",
+		diy_chuansi: "传嗣",
+		diy_chuansi_info:
+			"主公技，限定技，当你进入濒死状态求桃失败即将死亡时，你可以选择一名其他魏势力角色：若其为反贼，游戏立即结束（反贼获胜）；若其为忠臣或内奸，令其加1点体力上限、回复1点体力并成为主公（你正常阵亡，不触发主公阵亡结局）。",
 	},
 };

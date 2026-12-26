@@ -9,10 +9,15 @@ import { swylPack } from "./packs/swyl.ts";
 import { jhbfPack } from "./packs/jhbf.ts";
 import { dwhsPack } from "./packs/dwhs.ts";
 import { whxhPack } from "./packs/whxh.ts";
+import { wzljPack } from "./packs/wzlj.ts";
+import { xjyhPack } from "./packs/xjyh.ts";
+import { wwqmPack } from "./packs/wwqm.ts";
+import { installZeroTokenTactics } from "./ai_tactics.ts";
+import { initPlatformUIPrecontent, initPlatformUIContent } from "./platform_ui/index.ts";
 
 export const type = "extension";
 
-const packs: PackBundle[] = [sftxPack, cbfjPack, cwwzPack, jbhcPack, xmfwPack, jhbfPack, dwhsPack, whxhPack, swylPack];
+const packs: PackBundle[] = [sftxPack, cbfjPack, cwwzPack, jbhcPack, xmfwPack, jhbfPack, dwhsPack, whxhPack, wzljPack, xjyhPack, wwqmPack, swylPack];
 
 const character: Record<string, any> = {};
 const characterTitle: Record<string, string> = {};
@@ -43,6 +48,23 @@ for (const pack of packs) {
 	}
 }
 
+// 统一补齐全部牌面 gaintag 的简洁中文标记展示（防止出现英文原键名）
+Object.assign(skillTranslate, {
+	diy_sftx_ren: "仁",
+	diy_wwqm_linked: "连",
+	diy_jhbf_xingye: "兴业",
+	diy_weiqi_card: "威骑",
+	diy_nu_marked: "怒",
+	diy_huashen_red: "阳化",
+	diy_huashen_black: "阴化",
+	diy_huashen_designated: "化身",
+	diy_xmfw_wuwei_ignore: "无为",
+	diy_zhenjin_nolimit: "震津",
+	diy_wwqm_weimu_ignore: "幕",
+	diy_jhbf_tanbing: "探兵",
+	diy_wwqm_zhizhe: "智哲",
+});
+
 export default function (): importExtensionConfig {
 	return {
 		name: "reconstruct_sgs",
@@ -51,8 +73,12 @@ export default function (): importExtensionConfig {
 		content: function (config, pack) {
 			lib.characterSort.reconstruct_sgs = characterSort;
 			Object.assign(lib.characterTitle, characterTitle);
+			installZeroTokenTactics();
+			initPlatformUIContent(packs);
 		},
-		precontent: function () {},
+		precontent: function () {
+			initPlatformUIPrecontent(packs);
+		},
 		config: {},
 		help: {},
 		package: {
@@ -73,7 +99,7 @@ export default function (): importExtensionConfig {
 				skill,
 				translate: skillTranslate,
 			},
-			intro: "重构三国杀 — 支持多分栏与跨包同名武将的 DIY 扩展包（三分天下 / 赤壁焚江 / 曹魏望族 / 江表虎臣 / 玄门方外 / 季汉北伐 / 东吴后枢 / 五虎兴汉 / 神武英烈）",
+			intro: "重构三国杀 — 支持多分栏与跨包同名武将的 DIY 扩展包（三分天下 / 赤壁焚江 / 曹魏望族 / 江表虎臣 / 玄门方外 / 季汉北伐 / 东吴后枢 / 五虎兴汉 / 五子良将 / 西晋英华 / 帷幄奇谋 / 神武英烈）",
 			author: "重构三国杀",
 			diskURL: "",
 			forumURL: "",

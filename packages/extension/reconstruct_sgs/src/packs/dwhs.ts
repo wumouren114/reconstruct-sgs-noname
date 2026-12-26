@@ -19,10 +19,18 @@ export const dwhsPack: PackBundle = {
 			skills: ["diy_dwhs_qianxing", "diy_dwhs_keshou", "diy_dwhs_shiju"],
 			img: "extension/reconstruct_sgs/image/character/diy_dwhs_mou_lukang.webp",
 		},
+		diy_dwhs_luxun: {
+			sex: "male",
+			group: "wu",
+			hp: 3,
+			skills: ["diy_qianxun", "diy_lianying", "diy_zhanhuo"],
+			img: "extension/reconstruct_sgs/image/character/diy_dwhs_luxun.webp",
+		},
 	},
 	characterTitle: {
 		diy_dwhs_zhugeke: "傲才凌世",
 		diy_dwhs_mou_lukang: "谦守西陵",
+		diy_dwhs_luxun: "焰锁连营",
 	},
 	skill: {
 		// ================= 诸葛恪 =================
@@ -105,16 +113,16 @@ export const dwhsPack: PackBundle = {
 						const num = player.storage.diy_dwhs_aoxing_num ?? 4;
 						const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
 						if (top.length) {
-							const { bool, links } = await player
+							const { bool, links } = (await player
 								.chooseCardButton({
 									prompt: `傲行：你可以将牌堆顶${num}张牌中的任意张置于牌堆底`,
 									cards: top,
-									selectButton: [1, top.length],
+									select: [1, top.length],
 									ai(button) {
 										return get.value(button.link, player) < 4 ? 1 : 0;
 									},
 								})
-								.forResult();
+								.forResult()) ?? {};
 							if (bool && links?.length) {
 								for (const c of links) {
 									ui.cardPile.appendChild(c);
@@ -183,11 +191,47 @@ export const dwhsPack: PackBundle = {
 				}
 				const controls = availableSuits.map(s => `${s}2`);
 				const nextX = shown.length + 1;
-				const { control } = await player
+				const { control } = (await player
 					.chooseControl(controls)
 					.set("prompt", `矜攻（第 ${nextX} 种花色）：选择展示该花色所有手牌`)
-					.set("ai", () => controls[0])
-					.forResult();
+					.set("ai", () => {
+						const handCards = player.getCards("h");
+						let best = controls[0];
+						let bestScore = -Infinity;
+						for (const s of availableSuits) {
+							const sCards = handCards.filter(c => get.suit(c) === s);
+							let atk = 0;
+							let selfOnly = 0;
+							let usable = 0;
+							for (const c of sCards) {
+								if (!player.hasUseTarget(c)) {
+									continue;
+								}
+								usable++;
+								if (get.tag(c, "damage") > 0 || ["guohe", "shunshou", "tiesuo", "juedou", "lebu", "bingliang"].includes(c.name)) {
+									atk++;
+								} else if (["tao", "jiu", "wuzhong"].includes(c.name) || get.type(c) === "equip") {
+									selfOnly++;
+								}
+							}
+							let score = 0;
+							if (nextX === 1) {
+								score = atk * 3 - selfOnly * 4 + usable * 0.3;
+							} else if (nextX === 2) {
+								score = usable * 2.5 + selfOnly * 1.5;
+							} else if (nextX === 3) {
+								score = atk * 3 - selfOnly * 5;
+							} else {
+								score = usable * 2 + atk * 2;
+							}
+							if (score > bestScore) {
+								bestScore = score;
+								best = `${s}2`;
+							}
+						}
+						return best;
+					})
+					.forResult()) ?? {};
 				if (!control) {
 					return;
 				}
@@ -220,7 +264,7 @@ export const dwhsPack: PackBundle = {
 							if (validTargets.length) {
 								let target = validTargets[0];
 								if (validTargets.length > 1) {
-									const { bool, targets } = await player
+									const { bool, targets } = (await player
 										.chooseTarget({
 											prompt: "矜攻（X=1）：弃置一名目标角色一张牌",
 											filterTarget(card, player, t) {
@@ -231,7 +275,7 @@ export const dwhsPack: PackBundle = {
 												return -get.attitude(player, t);
 											},
 										})
-										.forResult();
+										.forResult()) ?? {};
 									if (bool && targets?.length) {
 										target = targets[0];
 									}
@@ -268,7 +312,48 @@ export const dwhsPack: PackBundle = {
 				result: {
 					player(player) {
 						const shown: string[] = player.storage.diy_dwhs_jingong_suits ?? [];
-						return shown.length < 2 ? 2 : player.hp >= 3 ? 1 : 0;
+						const handCards = player.getCards("h");
+						const avail = Array.from(new Set(handCards.map(c => get.suit(c)).filter(s => Boolean(s) && !shown.includes(s))));
+						if (!avail.length) {
+							return 0;
+						}
+						let maxAtk = 0;
+						let bestX1Score = -Infinity;
+						for (const s of avail) {
+							const sCards = handCards.filter(c => get.suit(c) === s && player.hasUseTarget(c));
+							const atk = sCards.filter(c => get.tag(c, "damage") > 0 || ["guohe", "shunshou", "tiesuo", "juedou"].includes(c.name)).length;
+							const selfOnly = sCards.filter(c => ["tao", "jiu", "wuzhong"].includes(c.name) || get.type(c) === "equip").length;
+							if (atk > maxAtk) {
+								maxAtk = atk;
+							}
+							const sc = atk * 3 - selfOnly * 4 + sCards.length * 0.3;
+							if (sc > bestX1Score) {
+								bestX1Score = sc;
+							}
+						}
+						if (shown.length === 0) {
+							return maxAtk >= 1 && bestX1Score > 0 ? 2 : 0;
+						}
+						if (shown.length === 1) {
+							return 1.8;
+						}
+						if (shown.length === 2) {
+							const hasHeal = player.hasCards("h", c => c.name === "tao" || c.name === "jiu");
+							const enemies = game.filterPlayer(p => get.attitude(player, p) < 0);
+							const canFinishGame = enemies.length === 1 && enemies[0].hp <= 1;
+							// 血线保护阈值：1血无桃酒严禁自掉血（除非能直接击杀最后敌方获胜）
+							if (player.hp <= 1 && !hasHeal) {
+								return canFinishGame && maxAtk >= 1 ? 1 : 0;
+							}
+							// 2血无桃酒大幅压低自掉血权重，仅在能直接斩杀残血核心时才发动
+							if (player.hp === 2 && !hasHeal) {
+								const hasOneHpEnemy = enemies.some(p => p.hp <= 1);
+								return hasOneHpEnemy && maxAtk >= 2 ? 0.8 : 0;
+							}
+							// 3血及以上或手牌有回复牌时，保留原有激进进攻权重
+							return maxAtk >= 2 ? 1.2 : 0;
+						}
+						return 0;
 					},
 				},
 				threaten: 1.7,
@@ -332,16 +417,16 @@ export const dwhsPack: PackBundle = {
 					async cost(event, trigger, player) {
 						const evt = trigger.getl(player);
 						const available = evt.cards2.filter(c => get.position(c, true) === "d");
-						const { bool, links } = await player
+						const { bool, links } = (await player
 							.chooseCardButton({
 								prompt: "谦行：你可以将重铸的任意张牌置于牌堆底",
 								cards: available,
-								selectButton: [1, available.length],
+								select: [1, available.length],
 								ai(button) {
 									return get.value(button.link, player) >= 5 ? 1 : 0;
 								},
 							})
-							.forResult();
+							.forResult()) ?? {};
 						event.result = {
 							bool,
 							cost_data: links,
@@ -393,11 +478,14 @@ export const dwhsPack: PackBundle = {
 			async cost(event, trigger, player) {
 				event.result = await player
 					.chooseCard({
-						prompt: "恪守：你可以重铸自己任意张牌并废除一个装备栏",
+						prompt: "恪守：你可以重铸自己至多两张牌并废除一个装备栏",
 						position: "he",
-						selectCard: [1, Infinity],
+						selectCard: [1, 2],
 						ai(card) {
-							return 5.5 - get.value(card);
+							if (ui.selected.cards.length >= 2) {
+								return 0;
+							}
+							return 6 - get.value(card);
 						},
 					})
 					.forResult();
@@ -426,11 +514,11 @@ export const dwhsPack: PackBundle = {
 				if (!enabledSlots.length) {
 					return;
 				}
-				const { control } = await player
+				const { control } = (await player
 					.chooseControl(enabledSlots)
 					.set("prompt", "恪守：选择一个装备栏废除")
 					.set("ai", () => enabledSlots[enabledSlots.length - 1])
-					.forResult();
+					.forResult()) ?? {};
 				const slotNum = Number((control || enabledSlots[0]).replace("equip", ""));
 				await player.disableEquip(slotNum);
 				if (!player.isIn()) {
@@ -448,41 +536,35 @@ export const dwhsPack: PackBundle = {
 						},
 					});
 				}
-				// 2) 包含基本牌：可使用这些被重铸的基本牌中的 X 张
+				// 2) 包含基本牌：可使用这些被重铸的基本牌中的至多一张
 				if (basicCards.length > 0 && player.isIn()) {
-					let usedBasic = 0;
-					while (usedBasic < basicCards.length && player.isIn()) {
-						const usable = basicCards.filter(c => get.position(c, true) === "d" && player.hasUseTarget(c, false));
-						if (!usable.length) {
-							break;
-						}
+					const usable = basicCards.filter(c => get.position(c, true) === "d" && player.hasUseTarget(c, false));
+					if (usable.length) {
 						const res = await player
 							.chooseCardButton({
-								prompt: `恪守：你可以使用被重铸的基本牌（还可使 ${basicCards.length - usedBasic} 张）`,
+								prompt: "恪守：你可以使用这些被重铸的基本牌中的至多一张",
 								cards: usable,
-								selectButton: 1,
+								select: 1,
 								ai(button) {
 									return player.getUseValue(button.link);
 								},
 							})
 							.forResult();
-						if (!res.bool || !res.links?.length) {
-							break;
+						if (res?.bool && res.links?.length) {
+							const picked: Card = res.links[0];
+							await player.chooseUseTarget({
+								card: picked,
+								cards: [picked],
+								addCount: false,
+							});
 						}
-						const picked: Card = res.links[0];
-						usedBasic++;
-						await player.chooseUseTarget({
-							card: picked,
-							cards: [picked],
-							addCount: false,
-						});
 					}
 				}
-				// 3) 包含锦囊牌：横置至多 X 名角色并摸等量张牌
+				// 3) 包含锦囊牌：横置至多 X 名角色，然后摸一张牌
 				if (trickCount > 0 && player.isIn()) {
-					const { bool, targets } = await player
+					const { bool, targets } = (await player
 						.chooseTarget({
-							prompt: `恪守：选择至多${trickCount}名角色横置，然后你摸等量张牌`,
+							prompt: `恪守：选择至多${trickCount}名角色横置，然后摸一张牌`,
 							selectTarget: [1, trickCount],
 							filterTarget(card, player, target) {
 								return !target.isLinked();
@@ -491,14 +573,16 @@ export const dwhsPack: PackBundle = {
 								return -get.attitude(player, target);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					if (bool && targets?.length) {
 						for (const t of targets) {
 							if (t.isIn() && !t.isLinked()) {
 								await t.link(true);
 							}
 						}
-						await player.draw(targets.length);
+					}
+					if (player.isIn()) {
+						await player.draw(1);
 					}
 				}
 			},
@@ -567,17 +651,17 @@ export const dwhsPack: PackBundle = {
 					if (!allEquips.length) {
 						break;
 					}
-					const { bool, links } = await player
+					const { bool, links } = (await player
 						.chooseCardButton({
 							prompt: `势举：从牌堆或弃牌堆选择装备牌使用（第 ${k + 1}/${totalDmg} 张）`,
 							cards: allEquips,
-							selectButton: 1,
+							select: 1,
 							forced: true,
 							ai(button) {
 								return get.equipValue(button.link, player);
 							},
 						})
-						.forResult();
+						.forResult()) ?? {};
 					const picked: Card = bool && links?.length ? links[0] : allEquips[0];
 					await player.useCard({
 						card: picked,
@@ -599,9 +683,370 @@ export const dwhsPack: PackBundle = {
 				threaten: 1.5,
 			},
 		},
+		// ================= 陆逊 =================
+		diy_qianxun: {
+			audio: "qianxun",
+			trigger: {
+				target: "useCardToBegin",
+			},
+			direct: true,
+			intro: {
+				content: "expansion",
+				markcount: "expansion",
+			},
+			onremove(player, skill) {
+				const cards = player.getExpansions(skill);
+				if (cards.length) {
+					player.loseToDiscardpile(cards);
+				}
+			},
+			filter(event, player) {
+				if (get.type(event.card) === "equip") {
+					return false;
+				}
+				return Boolean(event.targets?.length === 1 && event.targets[0] === player && player.countCards("he") > 0);
+			},
+			async content(event, trigger, player) {
+				const enemyHasLinked = game.hasPlayer(
+					p => p !== player && get.attitude(player, p) < 0 && p.hasCards("hej", c => Boolean(c.storage?.diy_wwqm_linked))
+				);
+				const friendHasLinked = game.hasPlayer(
+					p => p !== player && get.attitude(player, p) > 0 && p.hasCards("hej", c => Boolean(c.storage?.diy_wwqm_linked))
+				);
+				const dangerous =
+					(trigger.card.name === "sha" && (player.hp <= 1 || (trigger.baseDamage ?? 1) >= player.hp)) ||
+					(trigger.card.name === "juedou" && player.hp <= 1) ||
+					(trigger.card.name === "huogong" && player.hp <= 1);
+				const isDisrupt = ["shunshou", "guohe", "lebu", "bingliang", "tiesuo"].includes(trigger.card.name);
+				const { bool, cards } =
+					(await player
+						.chooseCard({
+							prompt: "谦逊：你可以将任意张牌移出游戏，此回合结束时获得所有因此移出游戏的牌",
+							position: "he",
+							selectCard: [1, Infinity],
+							ai(card) {
+								const isLinked = Boolean(card.storage?.diy_wwqm_linked);
+								// 敌方有连牌时，移出自己的连牌可直接顺走敌方连牌，优先级最高
+								if (isLinked && enemyHasLinked) {
+									return 20;
+								}
+								// 若仅队友有连牌，避免误拉队友连牌
+								if (isLinked && friendHasLinked && !enemyHasLinked) {
+									return 0;
+								}
+								if (get.position(card) === "e") {
+									return isDisrupt ? 5 - get.value(card, player) : 0;
+								}
+								// 面临致命杀/决斗时保留对应救命牌（决斗留杀！）
+								if (dangerous && (["tao", "jiu"].includes(card.name) || (trigger.card.name === "sha" && card.name === "shan") || (trigger.card.name === "juedou" && card.name === "sha"))) {
+									return 0;
+								}
+								// 面对敌方【杀】且血量 <= 2 且手里有【闪】，保留【闪】防掉血
+								if (trigger.card.name === "sha" && player.hp <= 2 && card.name === "shan") {
+									return 0;
+								}
+								// 自己回合主动铁索点自己时，绝不把尚未打出的进攻/高收益牌移走锁死本回合
+								if (trigger.player === player && (get.tag(card, "damage") > 0 || ["wuzhong", "shunshou", "guohe"].includes(card.name)) && player.hasUseTarget(card)) {
+									return 0;
+								}
+								if (trigger.player === player || isDisrupt || !dangerous) {
+									return 7.5 - get.value(card, player) + 3;
+								}
+								return 0;
+							},
+						})
+						.forResult()) ?? {};
+				if (!bool || !cards?.length) {
+					return;
+				}
+				player.logSkill("diy_qianxun");
+				const next = player.addToExpansion(cards, player, "giveAuto");
+				next.gaintag.add("diy_qianxun");
+				await next;
+			},
+			group: ["diy_qianxun_return", "diy_qianxun_limit"],
+			subSkill: {
+				return: {
+					trigger: {
+						global: "phaseAfter",
+					},
+					forced: true,
+					silent: true,
+					filter(event, player) {
+						return player.getExpansions("diy_qianxun").length > 0;
+					},
+					async content(event, trigger, player) {
+						const exps = player.getExpansions("diy_qianxun");
+						if (exps.length) {
+							await player.gain(exps, "gain2");
+						}
+					},
+				},
+				limit: {
+					audio: "qianxun",
+					trigger: {
+						global: "phaseBegin",
+					},
+					forced: true,
+					filter(event, player) {
+						const others = game.filterPlayer(p => p !== player);
+						if (!others.length) {
+							return false;
+						}
+						const maxOther = Math.max(...others.map(p => p.countCards("h")));
+						return player.countCards("h") > maxOther;
+					},
+					async content(event, trigger, player) {
+						const others = game.filterPlayer(p => p !== player);
+						if (!others.length) {
+							return;
+						}
+						const maxOther = Math.max(...others.map(p => p.countCards("h")));
+						const diff = player.countCards("h") - maxOther;
+						if (diff > 0) {
+							await player.chooseToDiscard("h", diff, true);
+						}
+					},
+				},
+			},
+			ai: {
+				threaten: 1.7,
+			},
+		},
+		diy_lianying: {
+			audio: "lianying",
+			trigger: {
+				player: "loseAfter",
+				global: ["equipAfter", "addJudgeAfter", "gainAfter", "loseAsyncAfter", "addToExpansionAfter"],
+			},
+			direct: true,
+			filter(event, player) {
+				if (player.countCards("h") > 0) {
+					return false;
+				}
+				const evt = event.getl?.(player);
+				return Boolean(evt?.hs?.length);
+			},
+			async content(event, trigger, player) {
+				const evt = trigger.getl?.(player);
+				const x = evt?.hs?.length ?? 0;
+				if (x <= 0 || player.countCards("h") > 0) {
+					return;
+				}
+				let chosenTargets: Player[] = [];
+				if (x === 1) {
+					const { bool } =
+						(await player
+							.chooseBool("连营：是否摸一张牌并连接之？")
+							.set("ai", () => true)
+							.forResult()) ?? {};
+					if (!bool) {
+						return;
+					}
+					chosenTargets = [player];
+				} else {
+					const { bool, targets } =
+						(await player
+							.chooseTarget({
+								prompt: `连营：选择包含你在内的至多${x}名角色，这些角色各摸一张牌并连接这些牌`,
+								selectTarget: [1, x],
+								filterTarget(card, p, target) {
+									if (!ui.selected.targets.includes(p) && ui.selected.targets.length >= x - 1 && target !== p) {
+										return false;
+									}
+									return true;
+								},
+								filterOk() {
+									return ui.selected.targets.includes(get.player());
+								},
+								ai(target) {
+									if (target === player) {
+										return 100;
+									}
+									const att = get.attitude(player, target);
+									if (att > 0) {
+										return 6 + (4 - Math.min(4, target.countCards("h")));
+									}
+									return 0;
+								},
+							})
+							.forResult()) ?? {};
+					if (!bool || !targets?.length) {
+						return;
+					}
+					chosenTargets = targets.slice();
+					if (!chosenTargets.includes(player)) {
+						chosenTargets.unshift(player);
+					}
+				}
+				chosenTargets.sortBySeat();
+				player.logSkill("diy_lianying", chosenTargets);
+				for (const target of chosenTargets) {
+					if (!target.isIn()) {
+						continue;
+					}
+					const drawRes = (await target.draw(1).forResult()) ?? {};
+					const drawn: Card[] = Array.isArray(drawRes) ? drawRes : (drawRes.cards ?? []);
+					const valid = drawn.filter(c => target.getCards("h").includes(c));
+					if (valid.length) {
+						for (const c of valid) {
+							c.storage = c.storage ?? {};
+							c.storage.diy_wwqm_linked = true;
+						}
+						target.addGaintag(valid, "diy_wwqm_linked");
+					}
+				}
+			},
+			ai: {
+				noh: true,
+				skillTagFilter(player, tag) {
+					if (tag === "noh" && player.countCards("h") !== 1) {
+						return false;
+					}
+				},
+				threaten: 1.8,
+			},
+		},
+		diy_zhanhuo: {
+			audio: "zhanhuo",
+			enable: "phaseUse",
+			position: "h",
+			selectCard: 1,
+			filterCard(card) {
+				return get.type(card, "trick") === "trick";
+			},
+			viewAs: {
+				name: "tiesuo",
+				diy_zhanhuo_card: true,
+			},
+			viewAsFilter(player) {
+				return player.hasCards("h", c => get.type(c, "trick") === "trick");
+			},
+			mod: {
+				selectTarget(card, player, range) {
+					if (card?.diy_zhanhuo_card) {
+						range[0] = 1;
+						range[1] = 1;
+					}
+				},
+			},
+			check(card) {
+				const player = get.player();
+				// 高可用价值锦囊（无中/顺手/决斗/南蛮/过河）优先正常打出，绝不烧掉转铁索
+				if (player.getUseValue(card) >= 5.5) {
+					return 0;
+				}
+				const enemyHasLinked = game.hasPlayer(
+					p => p !== player && get.attitude(player, p) < 0 && p.hasCards("hej", c => Boolean(c.storage?.diy_wwqm_linked))
+				);
+				if (enemyHasLinked && player.hasCards("he", c => Boolean(c.storage?.diy_wwqm_linked))) {
+					return 9 - get.value(card, player);
+				}
+				return 5.5 - get.value(card, player);
+			},
+			group: ["diy_zhanhuo_recast", "diy_zhanhuo_fire"],
+			subSkill: {
+				recast: {
+					audio: "zhanhuo",
+					enable: "phaseUse",
+					position: "h",
+					selectCard: 1,
+					filterCard(card) {
+						return get.type(card, "trick") === "trick";
+					},
+					filter(event, player) {
+						return player.hasCards("h", c => get.type(c, "trick") === "trick");
+					},
+					discard: false,
+					lose: false,
+					delay: false,
+					check(card) {
+						const player = get.player();
+						// 高价值可用锦囊先打再说，绝不提前重铸
+						if (player.getUseValue(card) >= 5.5) {
+							return 0;
+						}
+						if (player.countCards("h") === 1) {
+							return 9;
+						}
+						return 5.5 - get.value(card, player);
+					},
+					async content(event, trigger, player) {
+						await player.recast(event.cards);
+					},
+					ai: {
+						order: 2.4,
+						result: {
+							player: 1,
+						},
+					},
+				},
+				fire: {
+					audio: "zhanhuo",
+					trigger: {
+						source: "damageBegin1",
+					},
+					usable: 1,
+					filter(event) {
+						return event.nature !== "fire";
+					},
+					check(event, player) {
+						if (event.player.isLinked() || Boolean(event.player.getEquip("tengjia"))) {
+							return true;
+						}
+						return (
+							get.damageEffect(event.player, player, player, "fire") >=
+							get.damageEffect(event.player, player, player, event.nature)
+						);
+					},
+					prompt2: "每回合限一次：将此伤害改为火焰伤害",
+					async content(event, trigger) {
+						game.setNature(trigger, "fire");
+					},
+				},
+			},
+			ai: {
+				order: 2.4,
+				result: {
+					target(player, target) {
+						if (target === player) {
+							const enemyHasLinked = game.hasPlayer(
+								p => p !== player && get.attitude(player, p) < 0 && p.hasCards("hej", c => Boolean(c.storage?.diy_wwqm_linked))
+							);
+							if (enemyHasLinked && player.hasCards("he", c => Boolean(c.storage?.diy_wwqm_linked))) {
+								return 4;
+							}
+							if (player.countCards("h") === 1) {
+								return 1.5;
+							}
+							return -1;
+						}
+						// 对敌方单目标铁索：仅当场上已有其他横置角色时才值得横置，否则改用重铸过牌
+						if (get.attitude(player, target) < 0 && game.hasPlayer(p => p !== target && p.isLinked())) {
+							return get.effect(target, { name: "tiesuo" }, player, player);
+						}
+						return 0;
+					},
+				},
+				threaten: 1.6,
+			},
+		},
 	},
 	translate: {
 		diy_dwhs_zhugeke: "诸葛恪",
+		diy_dwhs_luxun: "陆逊",
+		diy_qianxun: "谦逊",
+		diy_qianxun_limit: "谦逊",
+		diy_qianxun_info:
+			"①当一张非装备牌对你生效时，若你是此牌的唯一目标，你可以将任意张牌移出游戏，然后此回合结束时，你获得所有因此移出游戏的牌。②锁定技，每回合开始时，若你的手牌数为全场唯一最多，你将手牌弃置至不为全场唯一最多。",
+		diy_lianying: "连营",
+		diy_lianying_info:
+			"当你失去手牌后，若你没有手牌，你可以选择包含你在内的至多X名角色（X为你此次失去的手牌数），这些角色各摸一张牌并连接这些牌。",
+		diy_zhanhuo: "绽火",
+		diy_zhanhuo_recast: "绽火重铸",
+		diy_zhanhuo_fire: "绽火",
+		diy_zhanhuo_info:
+			"你可以将一张锦囊牌当仅能指定1个目标的【铁索连环】使用，或于出牌阶段重铸一张锦囊牌；每回合限一次，当你造成伤害时，你可以将此伤害改为火焰伤害。",
 		diy_dwhs_aoxing: "傲行",
 		diy_dwhs_aoxing_info:
 			"锁定技，牌堆顶4张牌于你的出牌阶段对你可见，回合外需要用牌时可观看；当你需要使用或打出牌时，可使用或打出其中的非装备牌。你造成或受到卡牌伤害后，你可以将其中任意张牌置于牌堆底，并令【傲行】观看数-1直至本回合结束（最低为1）。",
@@ -613,7 +1058,7 @@ export const dwhsPack: PackBundle = {
 		diy_dwhs_qianxing_info: "锁定技，你成为拼点、横置、延时锦囊牌的目标时，取消之；你可以将重铸的任意张牌置于牌堆底。",
 		diy_dwhs_keshou: "恪守",
 		diy_dwhs_keshou_info:
-			"你使用手牌指定其他角色为目标或成为其他角色使用牌的目标后（每回合每种花色限一次），你可以重铸自己任意张牌并废除一个装备栏（若已全部废除则仅重铸不触发后续效果）。若成功废除，按本次重铸原牌类型结算（X为该类型牌数）：含装备牌令其弃X张牌；含基本牌你可使用其中X张；含锦囊牌横置至多X名角色并摸等量张牌。",
+			"你使用手牌指定其他角色为目标或成为其他角色使用牌的目标后（每回合每种花色限一次），你可以重铸自己至多两张牌并废除一个装备栏（若已全部废除则仅重铸不触发后续效果）。若成功废除，按本次重铸原牌类型结算（X为该类型牌数）：含装备牌，令其弃置X张牌；含基本牌，你可使用这些被重铸的基本牌中的至多一张；含锦囊牌，横置至多X名角色，然后摸一张牌。",
 		diy_dwhs_shiju: "势举",
 		diy_dwhs_shiju_info:
 			"限定技，出牌阶段，你可以减1点体力上限对一名角色造成1点火焰伤害，然后恢复所有装备栏，并从牌堆或弃牌堆使用数量等于本回合你造成伤害值的装备牌。",
