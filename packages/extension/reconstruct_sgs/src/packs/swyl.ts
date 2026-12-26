@@ -1,6 +1,20 @@
 import { lib, game, ui, get, ai, _status } from "noname";
 import type { PackBundle } from "../types.ts";
 
+function findNextLightningHost(startPlayer: Player | null | undefined, owner?: Player): Player | undefined {
+	let cur = startPlayer;
+	let guard = 0;
+	const maxSteps = (game.players?.length ?? 8) + 4;
+	while (cur && (cur.isOut() || cur.isDead() || cur.isDisabledJudge() || cur === owner) && guard < maxSteps) {
+		cur = cur.getNext();
+		guard++;
+	}
+	if (cur && cur.isIn() && !cur.isDisabledJudge() && cur !== owner) {
+		return cur;
+	}
+	return game.findPlayer(p => p !== owner && p.isIn() && !p.isDisabledJudge());
+}
+
 export const swylPack: PackBundle = {
 	sortKey: "reconstruct_sgs_swyl",
 	sortName: "神武英烈",
@@ -49,6 +63,8 @@ export const swylPack: PackBundle = {
 				return result.bool === false;
 			},
 			async effect(event, trigger, player, result) {
+				// 提前记录下家，防止宿主被雷电劈死后 player.getNext() 失效导致闪电丢失
+				const savedNext = player.getNext();
 				const flipped: Card[] = [];
 				if (result?.card) {
 					flipped.add(result.card);
@@ -104,26 +120,27 @@ export const swylPack: PackBundle = {
 						});
 					}
 				}
-				// 无论生效与否，均不进入弃牌堆，直接顺延传给下家（跳过离场的神张角）
-				let nextTarget = player.getNext();
-				let guard = 0;
-				while (nextTarget && (nextTarget.isOut() || nextTarget.isDead()) && guard < game.players.length + 2) {
-					nextTarget = nextTarget.getNext();
-					guard++;
+				// 无论生效、未生效或劈死宿主，只要神张角存活，闪电永不消失，顺延传给下一名合法存活角色
+				if (owner && owner.isDead()) {
+					return;
 				}
-				if (nextTarget && nextTarget.isIn() && !nextTarget.isDisabledJudge()) {
-					await nextTarget.addJudge(event.card, event.cards);
+				const nextTarget = findNextLightningHost(savedNext, owner);
+				if (nextTarget) {
+					const physCards = event.cards?.length ? event.cards : cardObj ? [cardObj] : [];
+					await nextTarget.addJudge(event.card, physCards);
 				}
 			},
 			async cancel(event, trigger, player) {
-				let nextTarget = player.getNext();
-				let guard = 0;
-				while (nextTarget && (nextTarget.isOut() || nextTarget.isDead()) && guard < game.players.length + 2) {
-					nextTarget = nextTarget.getNext();
-					guard++;
+				const cardObj = event.cards?.[0] || event.card;
+				const owner: Player | undefined =
+					cardObj?.storage?.diy_swyl_owner || game.findPlayer(p => p.hasSkill("diy_swyl_wangyu"), true);
+				if (owner && owner.isDead()) {
+					return;
 				}
-				if (nextTarget && nextTarget.isIn() && !nextTarget.isDisabledJudge()) {
-					await nextTarget.addJudge(event.card, event.cards);
+				const nextTarget = findNextLightningHost(player.getNext(), owner);
+				if (nextTarget) {
+					const physCards = event.cards?.length ? event.cards : cardObj ? [cardObj] : [];
+					await nextTarget.addJudge(event.card, physCards);
 				}
 			},
 			ai: {
@@ -175,24 +192,50 @@ export const swylPack: PackBundle = {
 						},
 					},
 					trigger: {
-						player: "dieBefore",
+						player: ["dieBefore", "phaseBegin", "phaseJudgeAfter"],
 					},
 					forced: true,
 					popup: false,
 					filter(event, player) {
-						return player.hasJudge("diy_swyl_shandian");
+						if (event.name === "die") {
+							return player.hasJudge("diy_swyl_shandian");
+						}
+						// 兜底守护：若场上有存活且已离场的神张角，但专属【闪电】意外离开全场判定区（例如被特殊技能移除/洗牌/宿主异常），立刻自动补回下家判定区，绝不变成 2v1
+						const owner = game.findPlayer(p => p.hasSkill("diy_swyl_wangyu") && p.isAlive() && p.isOut(), true);
+						if (!owner) {
+							return false;
+						}
+						return !game.hasPlayer(p => p.isIn() && p.hasJudge("diy_swyl_shandian"));
 					},
 					async content(event, trigger, player) {
-						const shandian = player.getCards("j").find(c => c.name === "diy_swyl_shandian");
-						const owner: Player | undefined =
-							shandian?.storage?.diy_swyl_owner || game.findPlayer(p => p.hasSkill("diy_swyl_wangyu"), true);
-						if (owner && owner.isAlive() && owner !== player) {
-							game.log("专属【闪电】宿主阵亡，", owner, "同步死亡");
-							if (owner.isOut()) {
-								owner.in("diy_swyl_wangyu");
+						if (trigger.name === "die") {
+							const shandian = player.getCards("j").find(c => c.name === "diy_swyl_shandian");
+							const owner: Player | undefined =
+								shandian?.storage?.diy_swyl_owner || game.findPlayer(p => p.hasSkill("diy_swyl_wangyu"), true);
+							if (owner && owner.isAlive() && owner !== player) {
+								game.log("专属【闪电】宿主阵亡，", owner, "同步死亡");
+								if (owner.isOut()) {
+									owner.in("diy_swyl_wangyu");
+								}
+								await owner.die({ source: trigger.source });
 							}
-							await owner.die({ source: trigger.source });
+							return;
 						}
+						const owner = game.findPlayer(p => p.hasSkill("diy_swyl_wangyu") && p.isAlive() && p.isOut(), true);
+						if (!owner || game.hasPlayer(p => p.isIn() && p.hasJudge("diy_swyl_shandian"))) {
+							return;
+						}
+						const host = findNextLightningHost(player, owner);
+						if (!host) {
+							return;
+						}
+						let cardObj: Card | undefined = owner.storage.diy_swyl_shandian_card;
+						if (!cardObj || !["o", "d", "c"].includes(get.position(cardObj, true))) {
+							cardObj = game.createCard2("diy_swyl_shandian", "spade", 1);
+							cardObj.storage = { diy_swyl_owner: owner };
+							owner.storage.diy_swyl_shandian_card = cardObj;
+						}
+						await host.addJudge(cardObj, [cardObj]);
 					},
 				},
 				start: {
