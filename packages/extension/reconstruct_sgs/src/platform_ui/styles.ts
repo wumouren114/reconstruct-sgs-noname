@@ -51,10 +51,18 @@ body.diy-platform-ingame #control .control.controlpressdownx {
 	pointer-events: none !important;
 }
 
-/* 玩家操控角色（data-position="0"）移至右下角（对齐参考图），彻底避免与左下角鲜花/聊天按钮重叠 */
+/* 玩家操控角色（data-position="0"）移至右下角（对齐参考图），彻底避免与左下角鲜花/聊天按钮重叠，且抬高 z-index 防止被 #me 容器遮挡无法自指（火攻/铁索/自选技能） */
 body.diy-platform-ingame #arena:not(.chess) > .player[data-position="0"] {
 	left: auto !important;
 	right: 12px !important;
+	z-index: 8 !important;
+}
+body.diy-platform-ingame #arena:not(.chess) #me {
+	pointer-events: none !important;
+}
+body.diy-platform-ingame #arena:not(.chess) #me #handcards1,
+body.diy-platform-ingame #arena:not(.chess) #me .card {
+	pointer-events: auto !important;
 }
 body.diy-platform-ingame #arena:not(.chess) #handcards1 {
 	left: 88px !important;
