@@ -491,16 +491,18 @@ export function installAiBrain(): void {
 		},
 	};
 
-	// 3. O(1) 轻量包装 get.effect：仅修正进攻方自身视角（viewer === actor）
+	// 3. O(1) 轻量包装 get.effect：保留全部参数（含第 5 参数 linking 防铁索连环无限递归），仅修正进攻方自身视角
 	const origEffect = get.effect.bind(get);
-	get.effect = function (target: Player, card: any, viewer?: Player, player?: Player): number {
-		const base = origEffect(target, card, viewer, player);
-		if (inBrainHook || typeof base !== "number" || !target || !card || !viewer) {
+	get.effect = function (target: Player, card: any, player?: Player, viewer?: Player, linking?: any): number {
+		const base = origEffect(target, card, player, viewer, linking);
+		// 铁索连环传导子调用（linking 有值）直接返回原值，绝不干扰连环递归终止条件
+		if (linking || inBrainHook || typeof base !== "number" || !target || !card) {
 			return base;
 		}
 		const actor = player || viewer;
+		const view = viewer || player;
 		// 仅在进攻方/施法者自己评估收益时介入，绝不干扰防守方出【闪】/【无懈】的负收益判断
-		if (viewer !== actor || isBrainDisabledFor(actor)) {
+		if (!actor || view !== actor || isBrainDisabledFor(actor)) {
 			return base;
 		}
 		const cardName = card.name;
