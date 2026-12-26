@@ -622,7 +622,15 @@ async function readExtensionInfoName(infoFile: URL): Promise<string> {
 }
 
 async function getExtensionList() {
-	if (localStorage.getItem(lib.configprefix + "disable_extension")) return [];
+	const searchParams = new URLSearchParams(location.search);
+	const isInteractiveDiyBrowser = (!/Headless/i.test(navigator.userAgent) || searchParams.get("diy_ui") === "1") && searchParams.get("no_diy_ui") !== "1";
+	if (localStorage.getItem(lib.configprefix + "disable_extension")) {
+		if (isInteractiveDiyBrowser) {
+			localStorage.removeItem(lib.configprefix + "disable_extension");
+		} else {
+			return [];
+		}
+	}
 
 	const autoImport = (() => {
 		if (!config.get("extension_auto_import")) {

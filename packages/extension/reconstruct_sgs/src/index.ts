@@ -13,6 +13,7 @@ import { wzljPack } from "./packs/wzlj.ts";
 import { xjyhPack } from "./packs/xjyh.ts";
 import { wwqmPack } from "./packs/wwqm.ts";
 import { installZeroTokenTactics } from "./ai_tactics.ts";
+import { installAiBrain } from "./ai_brain.ts";
 import { initPlatformUIPrecontent, initPlatformUIContent } from "./platform_ui/index.ts";
 
 export const type = "extension";
@@ -74,6 +75,7 @@ export default function (): importExtensionConfig {
 			lib.characterSort.reconstruct_sgs = characterSort;
 			Object.assign(lib.characterTitle, characterTitle);
 			installZeroTokenTactics();
+			installAiBrain();
 			initPlatformUIContent(packs);
 		},
 		precontent: function () {

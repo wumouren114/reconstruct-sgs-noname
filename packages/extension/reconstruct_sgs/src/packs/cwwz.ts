@@ -1594,14 +1594,17 @@ export const cwwzPack: PackBundle = {
 				order(item, player) {
 					const x = player.countMark("diy_raoshe");
 					const hs = player.getCards("h");
-					const bestJici = Math.max(...hs.map(c => {
-						const n = get.number(c) || 0;
-						return x > 0 && n <= x ? n + x : 0;
-					}), 0);
-					if (bestJici >= 10) {
-						return 6.5;
+					const maxEff = Math.max(
+						...hs.map(c => {
+							const n = get.number(c) || 0;
+							return x > 0 && n <= x ? n + x : n;
+						}),
+						0
+					);
+					if (maxEff >= 10 && x <= 4) {
+						return 7.2;
 					}
-					return 2.6;
+					return 2.8;
 				},
 				result: {
 					target(player, target) {
@@ -1626,22 +1629,22 @@ export const cwwzPack: PackBundle = {
 							0
 						);
 						const selectedCount = ui.selected.targets.length;
-						// 6 枚饶舌严防暴毙：仅 13 点稳赢且最多拼 1 名残牌敌
+						// 饶舌 >= 5 且无必胜高点牌时收手，防止拼输叠到 7 标记暴毙
 						if (x >= 6) {
-							return selectedCount === 0 && maxEff >= 13 && target.countCards("h") <= 1 ? -1.5 : 0;
+							return selectedCount === 0 && maxEff >= 13 && target.countCards("h") <= 1 ? -1.8 : 0;
 						}
-						if (maxEff < 8) {
+						if (x === 5 && maxEff < 12) {
 							return 0;
 						}
-						// 中等点数（8~10）仅单挑 1 名敌人，避免 1 拖 2 送饶舌
-						if (maxEff < 11 && bestJici < 10) {
-							return selectedCount === 0 ? -2 : 0;
-						}
-						// 强激词或 >= 11 点最多拼 2 名敌人
-						if (selectedCount >= 2) {
+						if (maxEff < 7) {
 							return 0;
 						}
-						return -2.5 - Math.max(0, 3 - target.countCards("h")) * 0.4;
+						// 优先同时选 2~3 名敌方角色一起拼点（尤其地主 1v2 同时拆双农民手牌最大化牌差）
+						const maxTargets = maxEff >= 10 || bestJici >= 9 ? 3 : maxEff >= 8 ? 2 : 1;
+						if (selectedCount >= maxTargets) {
+							return 0;
+						}
+						return -2.8 - Math.max(0, 3 - target.countCards("h")) * 0.45;
 					},
 				},
 				threaten: 1.8,

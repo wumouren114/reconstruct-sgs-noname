@@ -4,9 +4,10 @@
 		"noEmit": true,
 		"skipLibCheck": true,
 		"allowImportingTsExtensions": true,
+		"resolveJsonModule": true,
 		"paths": {
 			"noname": ["./src/env.d.ts"]
 		}
 	},
-	"include": ["src/**/*.ts"]
+	"include": ["src/**/*.ts", "src/**/*.json"]
 }

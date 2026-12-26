@@ -36,16 +36,30 @@ export const dwhsPack: PackBundle = {
 		// ================= 诸葛恪 =================
 		diy_dwhs_aoxing: {
 			audio: "aocai",
-			forced: true,
+			locked: true,
 			mark: true,
 			marktext: "傲",
 			init(player) {
 				player.storage.diy_dwhs_aoxing_num = 4;
 			},
 			intro: {
+				name: "傲行 · 牌堆顶",
+				markcount(storage, player) {
+					return player.storage.diy_dwhs_aoxing_num ?? 4;
+				},
+				mark(dialog, storage, player) {
+					const num = player.storage.diy_dwhs_aoxing_num ?? 4;
+					dialog.addText(`当前傲行可观看牌堆顶 ${num} 张牌`);
+					if (player === game.me) {
+						const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
+						if (top.length) {
+							dialog.addAuto([top, "card"]);
+						}
+					}
+				},
 				content(storage, player) {
 					const num = player.storage.diy_dwhs_aoxing_num ?? 4;
-					if (player.isPhaseUsing() && player === game.me) {
+					if (player === game.me) {
 						const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
 						return `当前傲行观看数：${num}<br>牌堆顶：${get.translation(top)}`;
 					}
@@ -62,7 +76,7 @@ export const dwhsPack: PackBundle = {
 				dialog(event, player) {
 					const num = player.storage.diy_dwhs_aoxing_num ?? 4;
 					const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
-					return ui.create.dialog(`傲行：牌堆顶${num}张牌（可使用或打出其中的非装备牌）`, top);
+					return ui.create.dialog(`傲行：牌堆顶${num}张牌（可使用或打出其中的非装备牌）`, [top, "card"]);
 				},
 				filter(button, player) {
 					const card: Card = button.link;

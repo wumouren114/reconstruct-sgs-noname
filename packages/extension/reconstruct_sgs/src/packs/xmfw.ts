@@ -973,52 +973,60 @@ export const xmfwPack: PackBundle = {
 				const emptyCount = getEmptyEquipSlots(player).length;
 				const isYang = !player.storage.diy_xmfw_jingyi;
 				const canJingyi = !player.storage.diy_xmfw_jingyi_disabled;
-				const isDamageCard = get.tag(card, "damage") > 0;
+				const isDamageCard = get.tag(card, "damage") > 0 || card.name === "sha" || card.name === "juedou";
+				const isKeyTrick = ["shunshou", "guohe", "wuzhong", "lebu", "bingliang"].includes(card.name);
 				const isSaveCard = (card.name === "tao" || card.name === "jiu") && player.isDamaged();
 				const isWuxie = card.name === "wuxie";
 
-				// 只差最后 1 格且可触发 X=0 全收回时，放任何非濒危救命牌进去都会立刻全收回并摸 2！
+				// 只差最后 1 格且可触发 X=0 全收回时，放任何非濒危救命牌进去都会立刻全收回并触发宝物栏离区摸 2！
 				if (canJingyi && emptyCount === 1) {
 					if (player.hp <= 1 && isSaveCard) {
 						return 0;
 					}
-					return 12 - get.value(card, player);
+					return 13 - get.value(card, player);
 				}
 
-				// 严禁误塞无懈可击、伤害牌或残血救命桃酒
+				// 严禁把急需打伤害的【杀】、顺手、过拆、决斗、无中、无懈及残血救命桃酒塞进工巧槽
 				if (isDamageCard || isSaveCard || isWuxie) {
 					return 0;
 				}
+				if (isKeyTrick && player.getUseValue(card) > 1.5) {
+					return 0;
+				}
 
-				// 优先塞入：多余【闪】、满血多余【桃】、卡手低收益锦囊
+				// 优先塞入：多余【闪】、满血多余【桃】、卡手低价值单牌
 				let bonus = 0;
 				if (card.name === "shan") {
 					if (player.countCards("h", "shan") >= 2) {
-						bonus += 6;
+						bonus += 6.5;
 					} else if (player.hp <= 2) {
 						return 0;
+					} else {
+						bonus += 1.5;
 					}
 				} else if (card.name === "tao" && !player.isDamaged()) {
-					bonus += 5;
-				} else if (get.type(card, "trick") === "trick") {
+					bonus += 5.5;
+				} else if (card.name === "jiu" && !player.hasCards("h", "sha")) {
+					bonus += 4;
+				} else {
 					const useVal = player.getUseValue(card);
 					if (useVal <= 2.5) {
 						bonus += 5.5;
-					} else if (useVal >= 5.5) {
+					} else if (useVal >= 5.0) {
 						return 0;
 					}
 				}
 
-				// 阳状态且能发动精益摸牌（X >= 2）积极铺牌
+				// 阳状态且能发动精益白嫖摸牌（X >= 1）积极铺非核心牌
 				if (canJingyi && isYang && emptyCount >= 2) {
-					return 8 + bonus - get.value(card, player);
+					return 8.5 + bonus - get.value(card, player);
 				}
-				// 阴状态不摆烂：把次要非核心手牌继续铺进装备栏，把空位压到 0/1 冲全收回与转阳
+				// 阴状态绝不自残弃牌，仅用非核心余牌继续填满装备栏冲 X=0 全收回
 				if (canJingyi && !isYang) {
 					return 6.5 + bonus - get.value(card, player);
 				}
-				// 精益失效后：仅手牌超上限或可补宝物/进攻马栏时塞多余非核心牌防弃牌
-				if (!canJingyi && (player.countCards("h") > player.getHandcardLimit() || bonus > 0)) {
+				// 精益失效后：仅手牌超上限或可补关键栏位时塞多余非核心牌防弃牌
+				if (!canJingyi && (player.countCards("h") > player.getHandcardLimit() || bonus >= 4)) {
 					return 5 + bonus - get.value(card, player);
 				}
 				return 0;
@@ -1042,9 +1050,9 @@ export const xmfwPack: PackBundle = {
 							.chooseControl(slots)
 							.set("prompt", `工巧：选择将${get.translation(card)}置入哪个空置装备栏`)
 							.set("ai", () => {
-								// 按局势动态决定装备栏优先级：有输出牌优先武器/进攻马，血线低优先防具，随后宝物与防御马
+								// 优先占武器栏（杀上限+1）、进攻马栏（用牌无距）、宝物栏（离区摸2）
 								let priority: string[];
-								if (player.hp <= 2) {
+								if (player.hp <= 1) {
 									priority = ["equip2", "equip5", "equip1", "equip4", "equip3"];
 								} else if (hasAttackInHand) {
 									priority = ["equip1", "equip4", "equip5", "equip2", "equip3"];
@@ -1126,10 +1134,16 @@ export const xmfwPack: PackBundle = {
 					const emptyCount = getEmptyEquipSlots(player).length;
 					const isYang = !player.storage.diy_xmfw_jingyi;
 					const canJingyi = !player.storage.diy_xmfw_jingyi_disabled;
-					// 阳状态且空位 >= 2 时先铺牌摸大牌；阴状态/冲满格/失效后降为 1.5，先打完所有输出与锦囊再铺余牌！
-					if (canJingyi && isYang && emptyCount >= 2) {
+					const hasWeaponOrHorse = hasGongqiaoInSlot(player, "equip1") || hasGongqiaoInSlot(player, "equip4");
+					const hasAttackReady = player.hasCards("h", c => c.name === "sha" || get.tag(c, "damage") > 0);
+					// 满栏前最后 1 格准备立刻全收回摸 2：若已无急需输出牌或还没过牌，积极触发；阳面空位 >= 2 且尚未触发过牌时先白嫖摸牌
+					if (canJingyi && isYang && emptyCount >= 2 && !(hasWeaponOrHorse && hasAttackReady)) {
 						return 7.5;
 					}
+					if (canJingyi && emptyCount === 1 && !hasAttackReady) {
+						return 7.2;
+					}
+					// 武器栏/进攻马栏就位或阴面：降到 1.5（低于出杀与输出锦囊），先打完所有输出压血线，再铺余牌冲 X=0 全收回
 					return 1.5;
 				},
 				result: {
@@ -1176,23 +1190,16 @@ export const xmfwPack: PackBundle = {
 							? `精益（阴）：是否弃置${x}张牌并转为阳？`
 							: `精益（阳）：是否摸${x}张牌并转为阴？`
 						: `精益（${isYin ? "阴" : "阳"}）：当前空置装备栏为0，是否发动并转换阴阳状态？`;
-				const res =
+					const res =
 					(await player
 						.chooseBool(prompt)
 						.set("ai", () => {
 							if (!isYin) {
-								// 阳状态：X >= 2 高意愿摸牌；X === 1 也可摸 1
-								return x >= 1;
+								// 阳面：X > 0 必发动白嫖过牌；X === 0 也可转换并顺势全收回
+								return x > 0 || player.countCards("e") >= 1;
 							}
-							// 阴状态：X >= 2 主动取消跳过，继续铺工巧把空位压到 0/1 再转阳；绝不白弃 2~4 张好牌
-							if (x >= 2) {
-								return false;
-							}
-							if (x === 0) {
-								return true;
-							}
-							// X === 1 且手里有非核心牌可弃时转阳
-							return player.countCards("h") >= 3;
+							// 阴面：X > 0 绝不发动，严防白白弃牌自残！仅 X === 0（5 格全满）时发动转阳并全收回
+							return x === 0;
 						})
 						.forResult()) ?? {};
 				if (res.bool) {
@@ -1212,7 +1219,7 @@ export const xmfwPack: PackBundle = {
 					const recRes =
 						(await player
 							.chooseBool("精益：当前空置装备栏为0，是否令【精益】本回合失效并获得你装备区里的所有牌？")
-							.set("ai", () => hasTreasureGongqiao || player.countCards("e") >= 2)
+							.set("ai", () => hasTreasureGongqiao || player.countCards("e") >= 1)
 							.forResult()) ?? {};
 					if (recRes.bool) {
 						player.logSkill("diy_xmfw_jingyi");

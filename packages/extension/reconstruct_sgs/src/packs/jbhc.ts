@@ -444,13 +444,16 @@ export const jbhcPack: PackBundle = {
 			},
 			ai: {
 				order(item, player) {
-					// 手里有【杀】（点数视为K=13）或 >=10 点高点牌时高优先级发动【天义】拼赢打双目标【杀】；否则绝不提前拼输自封手牌【杀】
+					// 高胜算爆发（手里有 >=11 点高点牌或【杀】视为K=13，且有输出牌或双敌方目标）优先于普通【杀】发动拼赢打双指爆发；
+					// 低胜算/没大点降到普通【杀】(3.0) 之后，先打完手牌【杀】再拼点，就算拼输封手牌杀也不亏！
 					const myCards = player.getCards("h");
 					const maxNum = Math.max(...myCards.map((c: Card) => (c.name === "sha" ? 13 : get.number(c, player) || 0)), 0);
-					if (player.hasCards("h", "sha") || maxNum >= 10) {
+					const hasOffense = player.hasCards("h", c => c.name === "sha" || get.tag(c, "damage") > 0);
+					const enemyCount = game.countPlayer(t => t !== player && get.attitude(player, t) < 0);
+					if (maxNum >= 11 && (hasOffense || enemyCount >= 2)) {
 						return 7.5;
 					}
-					return 2.0;
+					return 1.8;
 				},
 				result: {
 					target(player, target) {
@@ -459,14 +462,21 @@ export const jbhcPack: PackBundle = {
 						}
 						const myCards = player.getCards("h");
 						const maxNum = Math.max(...myCards.map((c: Card) => (c.name === "sha" ? 13 : get.number(c, player) || 0)), 0);
-						const hasGoodEquip = target.hasCards("e", c => get.value(c, target) >= 6.5);
-						// 仅在手牌有【杀】（视为K=13）或 >=10 点高点牌时积极拼赢；无高点时仅在没有手牌【杀】且对方有高价值装备时才控输顺走
-						if (maxNum >= 10) {
+						const hasHandSha = player.hasCards("h", "sha");
+						const hasGoodEquip = target.hasCards("e", c => get.value(c, target) >= 6.0);
+						// 高胜算（>=11点或有杀视为K=13）：积极拼赢打双目标【杀】
+						if (maxNum >= 11) {
 							const lowHandBonus = Math.max(0, 3 - target.countCards("h")) * 0.5;
-							return -3 - lowHandBonus;
+							return -3.2 - lowHandBonus;
 						}
-						if (!player.hasCards("h", "sha") && hasGoodEquip) {
-							return -1.5;
+						// 已打完手牌【杀】或手牌无【杀】（先杀后拼阶段）：哪怕拼输封手牌杀也不亏，积极拼点消耗敌方手牌/顺装备
+						if (!hasHandSha) {
+							if (hasGoodEquip) {
+								return -2.2;
+							}
+							if (maxNum >= 8 || target.countCards("h") <= 2) {
+								return -1.6;
+							}
 						}
 						return 0;
 					},

@@ -1309,9 +1309,6 @@ export const whxhPack: PackBundle = {
 								return 0;
 							}
 							let val = 8 - get.value(card);
-							if (get.suit(card, player) === "heart") {
-								val += 4;
-							}
 							if (target.hp <= 2) {
 								val += 3;
 							}
@@ -1433,13 +1430,13 @@ export const whxhPack: PackBundle = {
 						const res =
 							(await player
 								.chooseBool(
-									`【招架】：是否摸两张牌并对${get.translation(trigger.player)}使用一张【杀】抵消此【杀】？（若造成伤害需弃${nextCount}张牌）`
+									`【招架】：是否摸一张牌并对${get.translation(trigger.player)}使用一张【杀】抵消此【杀】？（若造成伤害需弃${nextCount}张牌）`
 								)
 								.set("ai", () => {
 									if (get.attitude(player, trigger.player) > 0) {
 										return false;
 									}
-									if (nextCount <= 2) {
+									if (nextCount <= 1) {
 										return true;
 									}
 									return player.hp <= 2 || player.countCards("h") <= 2;
@@ -1453,7 +1450,7 @@ export const whxhPack: PackBundle = {
 						const attacker = trigger.player;
 						player.storage.diy_zhaojia_round_count = (player.storage.diy_zhaojia_round_count || 0) + 1;
 						const x = player.storage.diy_zhaojia_round_count;
-						await player.draw(2);
+						await player.draw(1);
 						if (!player.isIn() || !attacker.isIn()) {
 							return;
 						}
@@ -1475,11 +1472,7 @@ export const whxhPack: PackBundle = {
 								if (card.name === "tao") {
 									return 0.5;
 								}
-								let score = 9 - get.value(card);
-								if (get.suit(card, player) === "heart") {
-									score += 4;
-								}
-								return score;
+								return 9 - get.value(card);
 							});
 							next.set("ai2", () => 10);
 							const useRes = (await next.forResult()) ?? {};
@@ -1577,35 +1570,16 @@ export const whxhPack: PackBundle = {
 					return 2;
 				}
 				let score = 6.5 - get.value(card);
-				// ♥红牌转化【杀】使用后白嫖摸1，极高优先级
-				if (get.suit(card, player) === "heart") {
-					score += 4.5;
-				} else if (get.suit(card, player) === "diamond") {
+				if (get.color(card, player) === "red") {
 					score += 1.5;
 				}
 				return score;
 			},
 			mod: {
 				targetInRange(card, player) {
-					if (card.name === "sha" && get.suit(card, player) === "diamond") {
+					if (card.name === "sha" && get.color(card, player) === "red") {
 						return true;
 					}
-				},
-			},
-			group: ["diy_wusheng_draw"],
-			subSkill: {
-				draw: {
-					audio: "diy_wusheng",
-					trigger: {
-						player: "useCardAfter",
-					},
-					forced: true,
-					filter(event, player) {
-						return event.card.name === "sha" && get.suit(event.card, player) === "heart";
-					},
-					async content(event, trigger, player) {
-						await player.draw();
-					},
 				},
 			},
 			ai: {
@@ -1630,9 +1604,9 @@ export const whxhPack: PackBundle = {
 			"锁定技，你视为装备【青龙偃月刀】（可与其他武器的效果叠加）。你的【杀】被抵消后，紧接着通过【青龙偃月刀】追出的【杀】可以额外多指定一名目标（须包含原目标；不再加伤，回合内外追刀均生效）。",
 		diy_zhaojia: "招架",
 		diy_zhaojia_info:
-			"①与你距离为1的角色成为【杀】或【决斗】的目标时，你可以代替其成为目标。②你成为【杀】的目标后，你可以摸两张牌，然后须对该【杀】的使用者使用一张【杀】抵消此牌（未主动选择则自动使用一张可用【杀】，无可用【杀】则正常结算原【杀】），若你使用的这张【杀】造成了伤害，你弃置X张牌（X为本轮你发动【招架】②挡刀的次数）。",
+			"①与你距离为1的角色成为【杀】或【决斗】的目标时，你可以代替其成为目标。②你成为【杀】的目标后，你可以摸一张牌，然后须对该【杀】的使用者使用一张【杀】抵消此牌（未主动选择则自动使用一张可用【杀】，无可用【杀】则正常结算原【杀】），若你使用的这张【杀】造成了伤害，你弃置X张牌（X为本轮你发动【招架】②挡刀的次数）。",
 		diy_wusheng: "武圣",
-		diy_wusheng_info: "你的红色牌可以当【杀】使用，♦【杀】无距离限制，♥【杀】使用后摸一张牌。",
+		diy_wusheng_info: "你的红色牌可以当【杀】使用，红色【杀】无距离限制。",
 		diy_juejing: "绝境",
 		diy_juejing_info:
 			"锁定技，你的手牌上限改为你的体力值。你视为拥有【龙胆】（杀闪/桃酒互转）；当你已损失体力值不小于1时，你视为拥有【涯角】；当你已损失体力值不小于2时，【龙胆】升级为【龙魂】（均随已损体力实时变化）。当你的体力值变化后：若为1，你摸一张牌；若为0，你将手牌数调整至4。",
