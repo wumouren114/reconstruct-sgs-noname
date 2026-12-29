@@ -170,12 +170,94 @@ export function openSettingsModal(): void {
 	document.documentElement.appendChild(backdrop);
 }
 
+function openPortraitLightbox(g: DiyGeneralInfo, startIndex: number): void {
+	const existing = document.getElementById("diy-portrait-lightbox");
+	if (existing) {
+		existing.remove();
+	}
+	const portraits = g.altPortraits.length ? g.altPortraits : [{ label: "默认原画", url: g.portraitUrl }];
+	let idx = Math.max(0, Math.min(startIndex, portraits.length - 1));
+	const isMulti = portraits.length > 1;
+
+	const lb = document.createElement("div");
+	lb.id = "diy-portrait-lightbox";
+	lb.className = "diy-lightbox-backdrop";
+	lb.innerHTML = `
+		<button id="diy-lb-close" class="diy-lb-close-btn" type="button" title="关闭 (Esc)">×</button>
+		${isMulti ? `<button id="diy-lb-prev" class="diy-lb-arrow diy-lb-prev" type="button" title="上一张 (←)">‹</button>` : ""}
+		<img id="diy-lb-img" class="diy-lightbox-img" src="${escHtml(portraits[idx].url)}" alt="${escHtml(g.name)}" />
+		${isMulti ? `<button id="diy-lb-next" class="diy-lb-arrow diy-lb-next" type="button" title="下一张 (→)">›</button>` : ""}
+		<div class="diy-lightbox-pill">
+			<span id="diy-lb-title">${escHtml(g.name)} · ${escHtml(portraits[idx].label)}</span>
+			<span id="diy-lb-page" class="diy-lightbox-pill-page">${idx + 1} / ${portraits.length}</span>
+		</div>
+	`;
+
+	const imgEl = lb.querySelector("#diy-lb-img") as HTMLImageElement | null;
+	const titleEl = lb.querySelector("#diy-lb-title") as HTMLElement | null;
+	const pageEl = lb.querySelector("#diy-lb-page") as HTMLElement | null;
+
+	const switchTo = (nextIdx: number) => {
+		if (!isMulti) {
+			return;
+		}
+		idx = (nextIdx + portraits.length) % portraits.length;
+		const cur = portraits[idx];
+		if (imgEl) {
+			imgEl.classList.add("is-fading");
+			setTimeout(() => {
+				imgEl.src = cur.url;
+				imgEl.classList.remove("is-fading");
+			}, 110);
+		}
+		if (titleEl) {
+			titleEl.textContent = `${g.name} · ${cur.label}`;
+		}
+		if (pageEl) {
+			pageEl.textContent = `${idx + 1} / ${portraits.length}`;
+		}
+	};
+
+	const onKey = (e: KeyboardEvent) => {
+		if (e.key === "Escape") {
+			close();
+		} else if (e.key === "ArrowLeft") {
+			switchTo(idx - 1);
+		} else if (e.key === "ArrowRight") {
+			switchTo(idx + 1);
+		}
+	};
+	const close = () => {
+		window.removeEventListener("keydown", onKey);
+		lb.remove();
+	};
+	lb.addEventListener("click", e => {
+		if (e.target === lb) {
+			close();
+		}
+	});
+	lb.querySelector("#diy-lb-close")?.addEventListener("click", close);
+	lb.querySelector("#diy-lb-prev")?.addEventListener("click", e => {
+		e.stopPropagation();
+		switchTo(idx - 1);
+	});
+	lb.querySelector("#diy-lb-next")?.addEventListener("click", e => {
+		e.stopPropagation();
+		switchTo(idx + 1);
+	});
+	window.addEventListener("keydown", onKey);
+	document.documentElement.appendChild(lb);
+}
+
 export function openGeneralDetailModal(g: DiyGeneralInfo): void {
 	const existing = document.getElementById("diy-general-detail-modal");
 	if (existing) {
 		existing.remove();
 	}
 	const gm = GROUP_META[g.group] || GROUP_META.qun;
+	const portraits = g.altPortraits.length ? g.altPortraits : [{ label: "默认原画", url: g.portraitUrl }];
+	let portraitIdx = 0;
+
 	const skillsHtml = g.skillDetails
 		.map(
 			sk => `
@@ -186,6 +268,47 @@ export function openGeneralDetailModal(g: DiyGeneralInfo): void {
 		`
 		)
 		.join("");
+
+	const hasExtra = Array.isArray(g.extraMechanisms) && g.extraMechanisms.length > 0;
+	const extraHtml = hasExtra
+		? `
+			<div class="diy-derivation-section">
+				<div id="diy-deriv-toggle" class="diy-derivation-header">
+					<span>衍生技 & 衍生机制说明（${g.extraMechanisms.length} 项）</span>
+					<span id="diy-deriv-arrow" style="font-size:13px;color:#8c5e20;">收起 ▲</span>
+				</div>
+				<div id="diy-deriv-list" style="display:flex;flex-direction:column;">
+					${g.extraMechanisms
+						.map(
+							m => `
+							<div class="diy-derivation-item">
+								<div class="diy-derivation-title">${escHtml(m.title)}</div>
+								<div class="diy-derivation-desc">${escHtml(m.desc)}</div>
+							</div>
+						`
+						)
+						.join("")}
+				</div>
+			</div>
+		`
+		: "";
+
+	const portraitBarHtml =
+		portraits.length > 1
+			? `
+				<div class="diy-portrait-toolbar">
+					<button id="diy-pt-prev" class="diy-pt-nav-btn" type="button" title="上一张原画">‹</button>
+					<span id="diy-pt-label" class="diy-pt-label">${escHtml(portraits[0].label)} (1/${portraits.length})</span>
+					<button id="diy-pt-next" class="diy-pt-nav-btn" type="button" title="下一张原画">›</button>
+					<button id="diy-pt-zoom" class="diy-pt-zoom-btn" type="button" title="全屏原画鉴赏">⤢</button>
+				</div>
+			`
+			: `
+				<div class="diy-portrait-toolbar">
+					<span class="diy-pt-label">点击立绘全屏鉴赏</span>
+					<button id="diy-pt-zoom" class="diy-pt-zoom-btn" type="button" title="全屏原画鉴赏">⤢</button>
+				</div>
+			`;
 
 	const backdrop = document.createElement("div");
 	backdrop.id = "diy-general-detail-modal";
@@ -198,8 +321,11 @@ export function openGeneralDetailModal(g: DiyGeneralInfo): void {
 			</div>
 			<div class="diy-modal-body">
 				<div class="diy-detail-layout">
-					<div class="diy-detail-portrait" style="border-color:${gm.border};">
-						<img src="${escHtml(g.portraitUrl)}" alt="${escHtml(g.name)}" />
+					<div class="diy-detail-portrait-col">
+						<div class="diy-detail-portrait" id="diy-detail-portrait-box" style="border-color:${gm.border};" title="点击进入全屏原画鉴赏">
+							<img id="diy-detail-portrait-img" src="${escHtml(portraits[0].url)}" alt="${escHtml(g.name)}" />
+						</div>
+						${portraitBarHtml}
 					</div>
 					<div class="diy-detail-info">
 						<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
@@ -208,11 +334,53 @@ export function openGeneralDetailModal(g: DiyGeneralInfo): void {
 							<span style="font-size:14px;color:#7a5c38;">所属将包：${escHtml(g.packName)}</span>
 						</div>
 						${skillsHtml}
+						${extraHtml}
 					</div>
 				</div>
 			</div>
 		</div>
 	`;
+
+	const portraitImg = backdrop.querySelector("#diy-detail-portrait-img") as HTMLImageElement | null;
+	const ptLabel = backdrop.querySelector("#diy-pt-label") as HTMLElement | null;
+	const setPortrait = (nextIdx: number) => {
+		portraitIdx = (nextIdx + portraits.length) % portraits.length;
+		if (portraitImg) {
+			portraitImg.src = portraits[portraitIdx].url;
+		}
+		if (ptLabel) {
+			ptLabel.textContent = `${portraits[portraitIdx].label} (${portraitIdx + 1}/${portraits.length})`;
+		}
+	};
+	backdrop.querySelector("#diy-pt-prev")?.addEventListener("click", e => {
+		e.stopPropagation();
+		setPortrait(portraitIdx - 1);
+	});
+	backdrop.querySelector("#diy-pt-next")?.addEventListener("click", e => {
+		e.stopPropagation();
+		setPortrait(portraitIdx + 1);
+	});
+	backdrop.querySelector("#diy-pt-zoom")?.addEventListener("click", e => {
+		e.stopPropagation();
+		openPortraitLightbox(g, portraitIdx);
+	});
+	backdrop.querySelector("#diy-detail-portrait-box")?.addEventListener("click", () => {
+		openPortraitLightbox(g, portraitIdx);
+	});
+
+	const derivToggle = backdrop.querySelector("#diy-deriv-toggle");
+	const derivList = backdrop.querySelector("#diy-deriv-list") as HTMLElement | null;
+	const derivArrow = backdrop.querySelector("#diy-deriv-arrow") as HTMLElement | null;
+	derivToggle?.addEventListener("click", () => {
+		if (!derivList) {
+			return;
+		}
+		const hidden = derivList.style.display === "none";
+		derivList.style.display = hidden ? "flex" : "none";
+		if (derivArrow) {
+			derivArrow.textContent = hidden ? "收起 ▲" : "展开 ▼";
+		}
+	});
 
 	const close = () => backdrop.remove();
 	backdrop.addEventListener("click", e => {
@@ -284,6 +452,7 @@ export class PlatformOverlayApp {
 	private onEnterConnect: () => void;
 	private currentRoom: RoomConfig;
 	private codexPackKey: string = "all";
+	private codexGroupKey: string = "all";
 	private codexQuery: string = "";
 
 	constructor(onStartMatch: (room: RoomConfig) => void, onEnterConnect: () => void) {
@@ -358,6 +527,7 @@ export class PlatformOverlayApp {
 
 		this.root.querySelector("#diy-nav-codex")?.addEventListener("click", () => {
 			this.codexPackKey = "all";
+			this.codexGroupKey = "all";
 			this.codexQuery = "";
 			this.showCodex();
 		});
@@ -384,14 +554,30 @@ export class PlatformOverlayApp {
 			),
 		].join("");
 
+		const groupFilterKeys = ["all", "wei", "shu", "wu", "qun", "jin", "shen", "mo"];
+		const groupFilterHtml = groupFilterKeys
+			.map(gk => {
+				const label = gk === "all" ? "全势力" : GROUP_META[gk]?.label || gk;
+				const active = this.codexGroupKey === gk ? " active" : "";
+				const style =
+					gk !== "all" && GROUP_META[gk]
+						? ` style="--pill-bg:${GROUP_META[gk].bg};--pill-color:${GROUP_META[gk].color};--pill-border:${GROUP_META[gk].border};"`
+						: "";
+				return `<button class="diy-group-pill${active}" data-group="${gk}"${style}>${label}</button>`;
+			})
+			.join("");
+
 		this.root.innerHTML = `
 			<div class="diy-topbar">
 				<div class="diy-topbar-left">
 					<button id="diy-back-lobby" class="diy-btn">← 返回大厅</button>
 					<span class="diy-page-title">武将图鉴</span>
 				</div>
-				<div class="diy-search-box">
-					<input id="diy-codex-search" type="text" value="${escHtml(this.codexQuery)}" placeholder="搜索武将名 / 技能名..." />
+				<div class="diy-codex-filters">
+					<div class="diy-group-filter-bar">${groupFilterHtml}</div>
+					<div class="diy-search-box">
+						<input id="diy-codex-search" type="text" value="${escHtml(this.codexQuery)}" placeholder="搜索武将名 / 技能名 / 势力..." />
+					</div>
 				</div>
 			</div>
 			<div class="diy-codex-layout">
@@ -412,10 +598,19 @@ export class PlatformOverlayApp {
 				if (this.codexPackKey !== "all" && g.packKey !== this.codexPackKey) {
 					return false;
 				}
+				if (this.codexGroupKey !== "all" && g.group !== this.codexGroupKey) {
+					return false;
+				}
 				if (!q) {
 					return true;
 				}
-				if (g.name.toLowerCase().includes(q) || g.title.toLowerCase().includes(q) || g.packName.toLowerCase().includes(q)) {
+				const groupLabel = (GROUP_META[g.group]?.label || g.group).toLowerCase();
+				if (
+					g.name.toLowerCase().includes(q) ||
+					g.title.toLowerCase().includes(q) ||
+					g.packName.toLowerCase().includes(q) ||
+					groupLabel === q
+				) {
 					return true;
 				}
 				return g.skillDetails.some(sk => sk.name.toLowerCase().includes(q) || sk.desc.toLowerCase().includes(q));
@@ -456,6 +651,14 @@ export class PlatformOverlayApp {
 				this.codexPackKey = tab.dataset.pack || "all";
 				this.root.querySelectorAll(".diy-pack-tab").forEach(t => t.classList.remove("active"));
 				tab.classList.add("active");
+				renderCards();
+			});
+		});
+		this.root.querySelectorAll<HTMLElement>(".diy-group-pill").forEach(pill => {
+			pill.addEventListener("click", () => {
+				this.codexGroupKey = pill.dataset.group || "all";
+				this.root.querySelectorAll(".diy-group-pill").forEach(p => p.classList.remove("active"));
+				pill.classList.add("active");
 				renderCards();
 			});
 		});

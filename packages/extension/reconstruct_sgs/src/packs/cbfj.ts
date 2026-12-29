@@ -26,11 +26,19 @@ export const cbfjPack: PackBundle = {
 			skills: ["diy_tuzhi", "diy_miaoce"],
 			img: "extension/reconstruct_sgs/image/character/diy_cbfj_pangtong.webp",
 		},
+		diy_cbfj_lusu: {
+			sex: "male",
+			group: "wu",
+			hp: 3,
+			skills: ["diy_heji", "diy_taozhou"],
+			img: "extension/reconstruct_sgs/image/character/diy_cbfj_lusu.webp",
+		},
 	},
 	characterTitle: {
 		diy_cbfj_mou_huanggai: "赤壁燃躯",
 		diy_cbfj_zhouyu: "英才掣电",
 		diy_cbfj_pangtong: "凤雏图志",
+		diy_cbfj_lusu: "榻上纵横",
 	},
 	skill: {
 		// ================= 谋黄盖 =================
@@ -929,11 +937,11 @@ export const cbfjPack: PackBundle = {
 						.chooseControl(controls)
 						.set("prompt", "妙策：每轮开始时，你可以选择一项执行")
 						.set("ai", () => {
-							// 若有中间点数 5~9 且队友手牌少可大幅补牌平分，优先选 2
+							// 若有中间点数 >= 6 且队友手牌少可大幅补牌平分，优先选 2
 							if (controls.includes(opt2)) {
 								const goodMid = midCards.some(c => {
 									const n = get.number(c) || 0;
-									return n >= 5 && n <= 9;
+									return n >= 6 && n <= 10;
 								});
 								const needyFriend = game.hasPlayer(
 									p => p !== player && get.attitude(player, p) > 0 && p.countCards("h") <= 3
@@ -955,8 +963,8 @@ export const cbfjPack: PackBundle = {
 							if (Object.values(atkBySuit).some(cnt => cnt >= 2)) {
 								return opt3;
 							}
-							// 否则若手牌偏卡手选 1 重铸抢先手
-							if (controls.includes(opt1) && hs.some(c => get.value(c, player) < 5)) {
+							// 否则若手牌偏卡手（至少 2 张低价值牌）选 1 重铸抢先手
+							if (controls.includes(opt1) && hs.filter(c => get.value(c, player) < 5.5).length >= 2) {
 								return opt1;
 							}
 							return opt3;
@@ -1153,9 +1161,341 @@ export const cbfjPack: PackBundle = {
 				threaten: 1.7,
 			},
 		},
+		// ================= 鲁肃 =================
+		diy_heji: {
+			audio: "haoshi",
+			usable: 2,
+			trigger: {
+				global: "useCardAfter",
+			},
+			filter(event, player) {
+				const dealtDamage = game.getGlobalHistory(
+					"everything",
+					(evt: any) => evt.name === "damage" && (evt.num ?? 0) > 0 && evt.getParent?.("useCard") === event
+				).length > 0;
+				if (dealtDamage) {
+					return false;
+				}
+				const cards = (event.cards ?? []).filter((c: Card) => get.position(c, true) === "d");
+				if (!cards.length) {
+					return false;
+				}
+				const players = game.filterPlayer();
+				if (!players.length) {
+					return false;
+				}
+				const maxH = Math.max(...players.map(p => p.countCards("h")));
+				const maxPlayers = players.filter(p => p.countCards("h") === maxH);
+				const isSoleMax = (p: Player) => maxPlayers.length === 1 && maxPlayers[0] === p;
+				return players.some(p => !isSoleMax(p));
+			},
+			async cost(event, trigger, player) {
+				const cards = (trigger.cards ?? []).filter((c: Card) => get.position(c, true) === "d");
+				const players = game.filterPlayer();
+				const maxH = Math.max(...players.map(p => p.countCards("h")));
+				const maxPlayers = players.filter(p => p.countCards("h") === maxH);
+				const isSoleMax = (p: Player) => maxPlayers.length === 1 && maxPlayers[0] === p;
+				event.result =
+					(await player
+						.chooseTarget({
+							prompt: `和计：可以将${get.translation(cards)}交给一名手牌数不为全场唯一最多的角色`,
+							filterTarget(card, p, target) {
+								return !isSoleMax(target);
+							},
+							ai(target) {
+								const att = get.attitude(player, target);
+								const totalVal = cards.reduce((sum: number, c: Card) => sum + get.value(c, target), 0);
+								if (att > 0) {
+									let score = totalVal * 1.4;
+									if (target === player) {
+										score += 1.5;
+									}
+									if (target.hp <= 2) {
+										score += 1.8;
+									}
+									if (target.countCards("h") <= 1) {
+										score += 2;
+									}
+									return score;
+								}
+								// 低价值牌可用来把敌方推上全场最多手牌，便于【讨州】触发
+								if (totalVal <= 3 && target.countCards("h") >= maxH - 1 && target.countCards("h") < maxH) {
+									return 0.6;
+								}
+								return -totalVal;
+							},
+						})
+						.forResult()) ?? {};
+			},
+			async content(event, trigger, player) {
+				const target = event.targets?.[0];
+				if (!target || !target.isIn()) {
+					return;
+				}
+				const cards = (trigger.cards ?? []).filter((c: Card) => get.position(c, true) === "d");
+				if (cards.length) {
+					await target.gain(cards, "gain2");
+				}
+			},
+			ai: {
+				threaten: 1.8,
+			},
+		},
+		diy_taozhou: {
+			audio: "dimeng",
+			zhuanhuanji: true,
+			mark: true,
+			marktext: "讨",
+			intro: {
+				content(storage) {
+					return storage
+						? "阴：弃置其至多两张牌，然后令其将手牌数一半（向下取整）的牌交给一名手牌数最少的其他角色。"
+						: "阳：弃置你至多两张牌（记为X），令其摸两张牌，然后令其与另一名其他角色（不能选择你）各交换至多2X张手牌（不足则全换）。";
+				},
+			},
+			trigger: {
+				global: "phaseUseBegin",
+			},
+			filter(event, player) {
+				const current = event.player;
+				if (!current || !current.isIn()) {
+					return false;
+				}
+				const players = game.filterPlayer();
+				if (!players.length) {
+					return false;
+				}
+				const maxH = Math.max(...players.map(p => p.countCards("h")));
+				if (current.countCards("h") < maxH) {
+					return false;
+				}
+				const isYin = Boolean(player.storage.diy_taozhou);
+				if (!isYin) {
+					return player.countDiscardableCards(player, "he") > 0 && game.hasPlayer(t => t !== player && t !== current);
+				}
+				return current.countDiscardableCards(player, "he") > 0 || (current.countCards("h") >= 2 && game.hasPlayer(t => t !== current));
+			},
+			async cost(event, trigger, player) {
+				const current = trigger.player;
+				const isYin = Boolean(player.storage.diy_taozhou);
+				if (!isYin) {
+					const maxDiscard = Math.min(2, player.countDiscardableCards(player, "he"));
+					const { bool, cards } =
+						(await player
+							.chooseToDiscard({
+								position: "he",
+								selectCard: [1, maxDiscard],
+								prompt: `讨州（阳）：可弃置至多两张牌（记为X），令${get.translation(current)}摸两张牌并与另一名其他角色交换至多2X张手牌`,
+								chooseonly: true,
+								ai(card) {
+									const att = get.attitude(player, current);
+									const swapPool = game.filterPlayer(t => t !== player && t !== current);
+									if (!swapPool.length) {
+										return 0;
+									}
+									const currentAfter = current.countCards("h") + 2;
+									if (att < 0) {
+										const bestAlly = swapPool
+											.filter(t => get.attitude(player, t) > 0)
+											.sort((a, b) => a.countCards("h") - b.countCards("h"))[0];
+										if (!bestAlly) {
+											return 0;
+										}
+										const diff = currentAfter - bestAlly.countCards("h");
+										if (diff < 2) {
+											return 0;
+										}
+										// 差值 >= 4 时弃 2 张换 4 张；否则弃 1 张换 2 张即可
+										const wantX = diff >= 4 ? 2 : 1;
+										if (ui.selected.cards.length >= wantX) {
+											return 0;
+										}
+										return 7 - get.value(card, player);
+									}
+									if (current === player) {
+										const needyAlly = swapPool
+											.filter(t => get.attitude(player, t) > 0)
+											.sort((a, b) => a.countCards("h") - b.countCards("h"))[0];
+										if (!needyAlly || currentAfter - needyAlly.countCards("h") < 3) {
+											return 0;
+										}
+										if (ui.selected.cards.length >= 1) {
+											return 0;
+										}
+										return 6 - get.value(card, player);
+									}
+									return 0;
+								},
+							})
+							.forResult()) ?? {};
+					event.result = { bool: Boolean(bool && cards?.length), cards: cards ?? [] };
+					return;
+				}
+				const prompt = `讨州（阴）：是否弃置${get.translation(current)}至多两张牌，并令其交出一半手牌给手牌数最少的其他角色？`;
+				const { bool } =
+					(await player
+						.chooseBool(prompt)
+						.set("ai", () => get.attitude(player, current) < 0)
+						.forResult()) ?? {};
+				event.result = { bool: Boolean(bool) };
+			},
+			async content(event, trigger, player) {
+				const current = trigger.player;
+				const isYin = Boolean(player.storage.diy_taozhou);
+				player.changeZhuanhuanji("diy_taozhou");
+				if (!current || !current.isIn()) {
+					return;
+				}
+				if (!isYin) {
+					const discarded: Card[] = event.cards ?? [];
+					const x = discarded.length;
+					if (x > 0) {
+						await player.discard(discarded);
+					}
+					if (!current.isIn()) {
+						return;
+					}
+					await current.draw(2);
+					if (!current.isIn() || x <= 0) {
+						return;
+					}
+					const swapPool = game.filterPlayer(t => t !== player && t !== current);
+					if (!swapPool.length) {
+						return;
+					}
+					let swapTarget = swapPool[0];
+					if (swapPool.length > 1) {
+						const { bool, targets } =
+							(await player
+								.chooseTarget({
+									prompt: `讨州（阳）：选择一名角色与${get.translation(current)}交换至多${2 * x}张手牌（不能选择你自己）`,
+									forced: true,
+									filterTarget(card, p, target) {
+										return target !== player && target !== current;
+									},
+									ai(target) {
+										const tAtt = get.attitude(player, target);
+										const cAtt = get.attitude(player, current);
+										if (cAtt < 0) {
+											return tAtt > 0 ? 20 - target.countCards("h") * 2 : -10;
+										}
+										return tAtt > 0 ? 15 - target.countCards("h") : -20;
+									},
+								})
+								.forResult()) ?? {};
+						if (bool && targets?.length) {
+							swapTarget = targets[0];
+						}
+					}
+					if (swapTarget && swapTarget.isIn() && current.isIn()) {
+						const limit = 2 * x;
+						const h1 = current.countCards("h");
+						const h2 = swapTarget.countCards("h");
+						if (h1 <= limit && h2 <= limit) {
+							await current.swapHandcards(swapTarget);
+						} else {
+							let cards1: Card[] = current.getCards("h").slice();
+							if (h1 > limit) {
+								const r1 =
+									(await current
+										.chooseCard("h", limit, true, `讨州：选择${limit}张手牌与${get.translation(swapTarget)}交换`)
+										.set("ai", (c: Card) => (get.attitude(current, swapTarget) > 0 ? get.value(c, swapTarget) : 8 - get.value(c, current)))
+										.forResult()) ?? {};
+								if (r1.bool && r1.cards?.length) {
+									cards1 = r1.cards.slice();
+								} else {
+									cards1 = cards1.slice(0, limit);
+								}
+							}
+							let cards2: Card[] = swapTarget.getCards("h").slice();
+							if (h2 > limit) {
+								const r2 =
+									(await swapTarget
+										.chooseCard("h", limit, true, `讨州：选择${limit}张手牌与${get.translation(current)}交换`)
+										.set("ai", (c: Card) => (get.attitude(swapTarget, current) > 0 ? get.value(c, current) : 8 - get.value(c, swapTarget)))
+										.forResult()) ?? {};
+								if (r2.bool && r2.cards?.length) {
+									cards2 = r2.cards.slice();
+								} else {
+									cards2 = cards2.slice(0, limit);
+								}
+							}
+							if (cards1.length) {
+								await current.lose(cards1, ui.ordering);
+							}
+							if (cards2.length) {
+								await swapTarget.lose(cards2, ui.ordering);
+							}
+							if (cards1.length && swapTarget.isIn()) {
+								await swapTarget.gain(cards1, current, "giveAuto");
+							}
+							if (cards2.length && current.isIn()) {
+								await current.gain(cards2, swapTarget, "giveAuto");
+							}
+						}
+					}
+				} else {
+					const canDiscard = current.countDiscardableCards(player, "he");
+					if (canDiscard > 0) {
+						await player.discardPlayerCard(current, "he", Math.min(2, canDiscard), true);
+					}
+					if (!current.isIn()) {
+						return;
+					}
+					const giveNum = Math.floor(current.countCards("h") / 2);
+					const others = game.filterPlayer(p => p !== current);
+					if (giveNum > 0 && others.length) {
+						const minH = Math.min(...others.map(p => p.countCards("h")));
+						const minOthers = others.filter(p => p.countCards("h") === minH);
+						let receiver = minOthers[0];
+						if (minOthers.length > 1) {
+							const { bool, targets } =
+								(await player
+									.chooseTarget({
+										prompt: `讨州（阴）：选择一名手牌数最少的角色获得${get.translation(current)}的 ${giveNum} 张手牌`,
+										forced: true,
+										filterTarget(card, p, target) {
+											return minOthers.includes(target);
+										},
+										ai(target) {
+											const att = get.attitude(player, target);
+											return att > 0 ? 10 + (target === player ? 2 : 0) : -5;
+										},
+									})
+									.forResult()) ?? {};
+							if (bool && targets?.length) {
+								receiver = targets[0];
+							}
+						}
+						if (receiver && receiver.isIn() && current.countCards("h") >= giveNum) {
+							const { bool: gBool, cards: gCards } =
+								(await current
+									.chooseCard("h", giveNum, true, `讨州：请将 ${giveNum} 张手牌交给${get.translation(receiver)}`)
+									.set("ai", (card: Card) => {
+										return get.attitude(current, receiver) > 0 ? get.value(card, receiver) : 8 - get.value(card, current);
+									})
+									.forResult()) ?? {};
+							if (gBool && gCards?.length) {
+								await current.give(gCards, receiver);
+							}
+						}
+					}
+				}
+			},
+			ai: {
+				threaten: 2.0,
+			},
+		},
 	},
 	translate: {
 		diy_cbfj_mou_huanggai: "谋黄盖",
+		diy_cbfj_lusu: "鲁肃",
+		diy_heji: "和计",
+		diy_heji_info:
+			"每回合限两次，当一张牌结算完成后，若此牌未造成伤害且实体牌仍在弃牌堆中，你可以将此牌交给一名手牌数不为全场唯一最多的角色（可包括你自己）。",
+		diy_taozhou: "讨州",
+		diy_taozhou_info:
+			"转换技，每名手牌数全场最多（含并列）的角色出牌阶段开始时，你可以：阳，弃置你至多两张牌（记为X），令其摸两张牌并令其与另一名其他角色（不能选择你）各交换至多2X张手牌（不足则全换）；阴，弃置其至多两张牌，然后令其将手牌数一半（向下取整）的牌交给一名手牌数最少的其他角色。",
 		diy_cbfj_pangtong: "庞统",
 		diy_tuzhi: "图志",
 		diy_tuzhi_match: "图志",

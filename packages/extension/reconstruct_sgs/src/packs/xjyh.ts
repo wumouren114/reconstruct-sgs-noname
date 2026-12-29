@@ -31,6 +31,43 @@ function getZoneCounts(player: Player): { h: number; e: number; j: number } {
 	};
 }
 
+const jianlianHandledMap = new WeakMap<object, Set<Card>>();
+
+function getJianlianDiscardCards(event: any, player: Player): Card[] {
+	const result: Card[] = [];
+	const rootKey = event.getParent?.("lose") || event.getParent?.() || event;
+	let handled = jianlianHandledMap.get(rootKey);
+	if (!handled) {
+		handled = new Set<Card>();
+		jianlianHandledMap.set(rootKey, handled);
+	}
+	const inspectLoseEvent = (evt: any) => {
+		const info = evt?.getl?.(player);
+		const map = info?.gaintag_map;
+		if (!map) {
+			return;
+		}
+		const cards: Card[] = [...(info.hs ?? []), ...(info.cards2 ?? [])];
+		for (const c of cards) {
+			if (!c || handled!.has(c) || result.includes(c)) {
+				continue;
+			}
+			const tags: string[] | undefined = map[c.cardid];
+			if (Array.isArray(tags) && tags.includes("diy_jianlian") && get.position(c, true) === "d") {
+				result.push(c);
+			}
+		}
+	};
+	inspectLoseEvent(event);
+	if (event.name === "cardsDiscard") {
+		inspectLoseEvent(event.getParent?.());
+		inspectLoseEvent(event.getParent?.(2));
+	}
+	return result;
+}
+
+let inDingpanRangeCheck = false;
+
 export const xjyhPack: PackBundle = {
 	sortKey: "reconstruct_sgs_xjyh",
 	sortName: "西晋英华",
@@ -56,11 +93,36 @@ export const xjyhPack: PackBundle = {
 			skills: ["diy_xjyh_qingqiu", "diy_xjyh_dezheng"],
 			img: "extension/reconstruct_sgs/image/character/diy_xjyh_yanghu.webp",
 		},
+		diy_xjyh_wangyuanji: {
+			sex: "female",
+			group: "jin",
+			hp: 3,
+			skills: ["diy_shiren", "diy_jianlian"],
+			img: "extension/reconstruct_sgs/image/character/diy_xjyh_wangyuanji.webp",
+		},
+		diy_xjyh_simazhao: {
+			sex: "male",
+			group: "jin",
+			hp: 3,
+			skills: ["diy_zhaoran", "diy_choufa", "diy_dingpan"],
+			isZhugong: true,
+			img: "extension/reconstruct_sgs/image/character/diy_xjyh_simazhao.webp",
+		},
+		diy_xjyh_simayi: {
+			sex: "male",
+			group: "jin",
+			hp: 3,
+			skills: ["diy_mouju", "diy_yingjian"],
+			img: "extension/reconstruct_sgs/image/character/diy_xjyh_simayi.webp",
+		},
 	},
 	characterTitle: {
 		diy_xjyh_limi: "陈情陨首",
 		diy_xjyh_zhanghua: "剑气冲斗",
 		diy_xjyh_yanghu: "轻裘缓带",
+		diy_xjyh_wangyuanji: "识微俭德",
+		diy_xjyh_simazhao: "狼顾昭心",
+		diy_xjyh_simayi: "狼顾鹰视",
 	},
 	card: {
 		diy_xjyh_dezheng_trick: {
@@ -857,10 +919,27 @@ export const xjyhPack: PackBundle = {
 				}
 			},
 			ai: {
-				order: 6.5,
+				order(item, player) {
+					const j = player.countCards("j");
+					// 判定区 0→1（触发轻裘重铸）或 2→3（触发轻裘 3→1 免费装备/循环）时优先发动，抢先展开循环
+					if (j === 0 || j === 2) {
+						return 8.5;
+					}
+					// 判定区已有 1 张时，先打出手牌中的直接输出牌，再用剩余牌推进到 2~3
+					return 3.2;
+				},
 				result: {
 					player(player) {
-						return player.countCards("j") < 3 ? 1.5 : 0;
+						const j = player.countCards("j");
+						if (j >= 3) {
+							return 0;
+						}
+						// 凑 0→1 或 2→3 轻裘循环收益极高
+						if (j === 0 || j === 2) {
+							return 2.2;
+						}
+						// j === 1 时，手牌充裕（>=3）或有低价值/溢出杀才继续推向 j=2
+						return player.countCards("h") >= 3 || player.countUsed("sha") > 0 ? 1.3 : 0.4;
 					},
 				},
 			},
@@ -926,27 +1005,49 @@ export const xjyhPack: PackBundle = {
 									if (player.countCards(otherPos) > 0) {
 										recasted.add(z);
 										const zoneName = z === "h" ? "手牌区" : z === "e" ? "装备区" : "判定区";
-										const res =
-											(await player
-												.chooseCard(otherPos, [1, Infinity], `【轻裘】：${zoneName}牌数变为1，可重铸其他区域任意张牌`, false)
-												.set("ai", (card: Card) => {
-													const pos = get.position(card);
-													// 判定区若为敌方乐/兵/闪电，果断重铸解控！
-													if (pos === "j") {
-														if (card.name === "lebu" || card.name === "bingliang" || card.name === "shandian") {
-															return 14;
-														}
-														return player.countCards("j") >= 3 ? 2 : -6;
-													}
-													if (pos === "e") {
-														return 0;
-													}
-													// 手牌区重铸低价值废牌
-													return 5.5 - get.value(card);
-												})
-												.forResult()) ?? {};
-										if (res.bool && Array.isArray(res.cards) && res.cards.length > 0 && player.isIn()) {
-											const chosen = res.cards.slice();
+										const scoreCard = (card: Card) => {
+											const pos = get.position(card);
+											// 判定区若为敌方乐/兵/闪电，果断重铸解控！
+											if (pos === "j") {
+												if (card.name === "lebu" || card.name === "bingliang" || card.name === "shandian") {
+													return 14;
+												}
+												return player.countCards("j") >= 3 ? 2 : -6;
+											}
+											if (pos === "e") {
+												return 0;
+											}
+											// 手牌区重铸低价值废牌
+											return 5.5 - get.value(card);
+										};
+										let chosen: Card[] = [];
+										if (otherPos.includes("j")) {
+											// 无名杀原生 chooseCard 无法直接点选判定区（"j"）牌，必须改用 chooseCardButton 弹窗点选
+											const poolCards = player.getCards(otherPos);
+											const btnRes =
+												(await player
+													.chooseCardButton(
+														poolCards,
+														[1, poolCards.length],
+														`【轻裘】：${zoneName}牌数变为1，可重铸其他区域任意张牌`,
+														false
+													)
+													.set("ai", (button: any) => scoreCard(button.link))
+													.forResult()) ?? {};
+											if (btnRes.bool && Array.isArray(btnRes.links) && btnRes.links.length > 0) {
+												chosen = btnRes.links.slice();
+											}
+										} else {
+											const res =
+												(await player
+													.chooseCard(otherPos, [1, Infinity], `【轻裘】：${zoneName}牌数变为1，可重铸其他区域任意张牌`, false)
+													.set("ai", scoreCard)
+													.forResult()) ?? {};
+											if (res.bool && Array.isArray(res.cards) && res.cards.length > 0) {
+												chosen = res.cards.slice();
+											}
+										}
+										if (chosen.length > 0 && player.isIn()) {
 											await player.loseToDiscardpile(chosen);
 											game.log(player, "发动【轻裘】重铸了", chosen);
 											if (player.isIn()) {
@@ -974,21 +1075,21 @@ export const xjyhPack: PackBundle = {
 									options.push({
 										key: "e",
 										label: cNow.e === 0 ? "装备区（0→1：随机装备牌堆1张装备）" : `装备区（${cNow.e}→1：弃置多余装备）`,
-										score: cNow.e === 0 ? 100 : 40,
+										score: cNow.e === 0 ? 120 : 55,
 									});
 								}
 								if (cNow.h !== 1) {
 									options.push({
 										key: "h",
 										label: cNow.h === 0 ? "手牌区（0→1：摸1张牌）" : `手牌区（${cNow.h}→1：弃置多余手牌）`,
-										score: cNow.h === 0 ? 80 : 10,
+										score: cNow.h === 0 ? 95 : cNow.h === 2 ? 25 : -20,
 									});
 								}
 								if (cNow.j !== 1 && (cNow.j > 1 || canDezhengToJ)) {
 									options.push({
 										key: "j",
 										label: cNow.j === 0 ? "判定区（0→1：置入1张德政牌）" : `判定区（${cNow.j}→1：弃置多余判定牌）`,
-										score: cNow.j === 0 ? 65 : 30,
+										score: cNow.j === 0 ? 80 : 45,
 									});
 								}
 
@@ -1052,13 +1153,14 @@ export const xjyhPack: PackBundle = {
 											);
 										}
 									} else if (jCount > 1) {
+										const judgeCards = player.getCards("j");
 										const jDiscardRes =
 											(await player
-												.chooseCard("j", jCount - 1, true, `【轻裘】：选择${jCount - 1}张判定区牌置入弃牌堆`)
-												.set("ai", (card: Card) => (card.name === "diy_xjyh_dezheng_trick" ? 1 : 10))
+												.chooseCardButton(judgeCards, jCount - 1, true, `【轻裘】：选择${jCount - 1}张判定区牌置入弃牌堆`)
+												.set("ai", (button: any) => (button.link?.name === "diy_xjyh_dezheng_trick" ? 1 : 10))
 												.forResult()) ?? {};
-										if (Array.isArray(jDiscardRes.cards) && jDiscardRes.cards.length > 0 && player.isIn()) {
-											await player.loseToDiscardpile(jDiscardRes.cards);
+										if (Array.isArray(jDiscardRes.links) && jDiscardRes.links.length > 0 && player.isIn()) {
+											await player.loseToDiscardpile(jDiscardRes.links);
 										}
 									}
 								}
@@ -1086,11 +1188,915 @@ export const xjyhPack: PackBundle = {
 				threaten: 1.9,
 			},
 		},
+
+		// ================= 王元姬 =================
+		diy_shiren: {
+			audio: "qianxi",
+			round: 1,
+			trigger: {
+				global: "phaseZhunbeiBegin",
+			},
+			filter(event, player) {
+				return Boolean(event.player && event.player !== player && event.player.isIn() && event.player.countCards("h") > 0);
+			},
+			check(event, player) {
+				const target = event.player;
+				const att = get.attitude(player, target);
+				// 优先对敌方核心或少手牌敌人发动（易猜对或偷关键牌）；若己方极缺牌也可权衡对队友发动
+				if (att < 0) {
+					return target.countCards("h") <= 4 || player.countCards("h") <= 3;
+				}
+				return player.countCards("h") <= 1 && target.countCards("h") >= 3;
+			},
+			prompt2(event) {
+				return `每轮限一次：观看${get.translation(event.player)}手牌并选一张与牌堆顶两张牌混洗猜测`;
+			},
+			async content(event, trigger, player) {
+				const target: Player = trigger.player;
+				let rightCount = 0;
+				let prevPool: Card[] = [];
+				const originHandSet = new Set<Card>();
+
+				while (player.isIn() && target.isIn() && target.countCards("h") > 0) {
+					const pickRes =
+						(await player
+							.choosePlayerCard(target, "h", true, "visible")
+							.set("prompt", `识人：观看${get.translation(target)}的手牌并选择一张进行混洗猜测（已猜对${rightCount}次）`)
+							.set("ai", (button: any) => {
+								const c: Card = button.link;
+								if (get.attitude(player, target) < 0) {
+									return get.value(c, target) + (["tao", "jiu", "wuxie", "shunshou"].includes(c.name) ? 3 : 0);
+								}
+								return 10 - get.value(c, target);
+							})
+							.forResult()) ?? {};
+					const chosenCard: Card | undefined = pickRes.cards?.[0] ?? pickRes.links?.[0];
+					if (!chosenCard) {
+						break;
+					}
+					originHandSet.add(chosenCard);
+					await target.lose(chosenCard, ui.ordering);
+
+					const top2: Card[] = get.cards(2);
+					if (top2.length) {
+						await game.cardsGotoOrdering(top2);
+					}
+					const currentPool: Card[] = [...prevPool, ...top2, chosenCard];
+					currentPool.randomSort();
+
+					// 暗置猜测 UI（仅展示编号按钮，绝不泄露牌面；AI 同样真随机猜测，严禁作弊）
+					const hiddenNodes: [number, string][] = currentPool.map((_, i) => [i, `暗置牌 ${i + 1}`]);
+					const aiRandIdx = Math.floor(Math.random() * currentPool.length);
+					const gRes =
+						(await player
+							.chooseButton({
+								createDialog: [
+									`识人：请猜测哪一张是${get.translation(target)}的原手牌（共${currentPool.length}张暗置牌，已猜对${rightCount}次）`,
+									[hiddenNodes, "tdnodes"],
+								],
+								selectButton: 1,
+								forced: true,
+								ai(button) {
+									return button.link === aiRandIdx ? 10 : 1;
+								},
+							})
+							.forResult()) ?? {};
+					const pickedIdx: number = typeof gRes.links?.[0] === "number" ? gRes.links[0] : aiRandIdx;
+					if (currentPool[pickedIdx] === chosenCard) {
+						rightCount++;
+						prevPool = currentPool;
+						game.log(player, `【识人】猜中了！（当前累计猜对${rightCount}次）`);
+					} else {
+						prevPool = currentPool;
+						game.log(player, "【识人】未猜中，进入亮牌结算");
+						break;
+					}
+				}
+
+				if (!prevPool.length) {
+					return;
+				}
+				await player.showCards(prevPool, "识人：亮出所有猜测牌");
+
+				const suitOrder = ["spade", "heart", "club", "diamond"];
+				const suitGroups = new Map<string, Card[]>();
+				for (const s of suitOrder) {
+					const arr = prevPool.filter(c => get.suit(c) === s);
+					if (arr.length) {
+						suitGroups.set(s, arr);
+					}
+				}
+				const availSuits = Array.from(suitGroups.keys());
+				const pickCount = Math.min(Math.max(1, rightCount), availSuits.length);
+				let chosenSuits: string[] = availSuits.slice(0, pickCount);
+
+				if (availSuits.length > pickCount && player.isIn()) {
+					const suitButtons: [string, string][] = availSuits.map(s => {
+						const arr = suitGroups.get(s) ?? [];
+						const names = arr.map(c => get.translation(c)).join("、");
+						return [s, `${get.translation(s)}（${arr.length}张）：${names}`];
+					});
+					const sRes =
+						(await player
+							.chooseButton({
+								createDialog: [`识人：请选择获得其中${pickCount}种花色的所有牌`, [suitButtons, "tdnodes"]],
+								selectButton: pickCount,
+								forced: true,
+								ai(button) {
+									const s: string = button.link;
+									const arr = suitGroups.get(s) ?? [];
+									return arr.reduce((sum, c) => {
+										let v = get.value(c, player);
+										if (originHandSet.has(c) && get.attitude(player, target) < 0) {
+											v += ["tao", "jiu", "wuxie", "shunshou"].includes(c.name) ? 4 : 1.5;
+										}
+										return sum + v;
+									}, 0);
+								},
+							})
+							.forResult()) ?? {};
+					if (sRes.bool && sRes.links?.length) {
+						chosenSuits = sRes.links.slice(0, pickCount);
+					}
+				}
+
+				const toGain: Card[] = [];
+				const toReturn: Card[] = [];
+				const toDiscard: Card[] = [];
+				for (const c of prevPool) {
+					const s = get.suit(c);
+					if (chosenSuits.includes(s)) {
+						toGain.push(c);
+					} else if (originHandSet.has(c)) {
+						toReturn.push(c);
+					} else {
+						toDiscard.push(c);
+					}
+				}
+
+				if (toGain.length && player.isIn()) {
+					await player.gain(toGain, "gain2");
+				} else if (toGain.length) {
+					toDiscard.push(...toGain);
+				}
+				if (toReturn.length) {
+					if (target.isIn()) {
+						await target.gain(toReturn, "gain2");
+					} else {
+						toDiscard.push(...toReturn);
+					}
+				}
+				if (toDiscard.length) {
+					await game.cardsDiscard(toDiscard);
+				}
+			},
+			ai: {
+				threaten: 1.9,
+			},
+		},
+		diy_jianlian: {
+			audio: "qianxi",
+			locked: true,
+			mod: {
+				ignoredHandcard(card) {
+					if (card.hasGaintag("diy_jianlian")) {
+						return true;
+					}
+				},
+			},
+			group: ["diy_jianlian_tag", "diy_jianlian_discard"],
+			subSkill: {
+				tag: {
+					trigger: {
+						player: "gainAfter",
+						global: "loseAsyncAfter",
+					},
+					forced: true,
+					popup: false,
+					filter(event, player) {
+						return _status.currentPhase !== player && event.getg(player).length > 0;
+					},
+					async content(event, trigger, player) {
+						const gained = trigger.getg(player);
+						if (gained.length) {
+							player.addGaintag(gained, "diy_jianlian");
+						}
+					},
+				},
+				discard: {
+					audio: "qianxi",
+					trigger: {
+						global: ["loseAfter", "loseAsyncAfter", "cardsDiscardAfter"],
+					},
+					direct: true,
+					filter(event, player) {
+						if (!game.hasPlayer(p => p !== player && p.isIn())) {
+							return false;
+						}
+						return getJianlianDiscardCards(event, player).length > 0;
+					},
+					async content(event, trigger, player) {
+						const cards = getJianlianDiscardCards(trigger, player);
+						if (!cards.length) {
+							return;
+						}
+						const rootKey = trigger.getParent?.("lose") || trigger.getParent?.() || trigger;
+						const handled = jianlianHandledMap.get(rootKey) ?? new Set<Card>();
+						jianlianHandledMap.set(rootKey, handled);
+
+						for (const card of cards) {
+							if (!player.isIn() || handled.has(card) || get.position(card, true) !== "d") {
+								continue;
+							}
+							handled.add(card);
+							const cardVal = get.value(card, player);
+							const tRes =
+								(await player
+									.chooseTarget({
+										prompt: `俭敛：你可以将“俭”牌${get.translation(card)}交给一名其他角色，然后你与其各重铸一张牌`,
+										filterTarget: lib.filter.notMe,
+										ai(target) {
+											const att = get.attitude(player, target);
+											if (att > 0) {
+												return att + cardVal + (target.countCards("h") <= 2 ? 3 : 0);
+											}
+											// 无队友时仅在牌价值极低且自己急需重铸废牌时才勉强发动
+											if (cardVal <= 3.5 && player.countCards("he") >= 3) {
+												return 0.5;
+											}
+											return 0;
+										},
+									})
+									.forResult()) ?? {};
+							if (!tRes.bool || !tRes.targets?.length) {
+								continue;
+							}
+							const target: Player = tRes.targets[0];
+							player.logSkill("diy_jianlian", target);
+							if (get.position(card, true) === "d" && target.isIn()) {
+								await target.gain(card, "gain2");
+							}
+							if (player.isIn() && player.countCards("he") > 0) {
+								const r1 =
+									(await player
+										.chooseCard({
+											position: "he",
+											selectCard: 1,
+											forced: true,
+											prompt: "俭敛：请选择重铸自己的一张牌",
+											ai(c) {
+												return 8 - get.value(c, player);
+											},
+										})
+										.forResult()) ?? {};
+								if (r1.bool && r1.cards?.length) {
+									await player.recast(r1.cards);
+								}
+							}
+							if (target.isIn() && target.countCards("he") > 0) {
+								const r2 =
+									(await target
+										.chooseCard({
+											position: "he",
+											selectCard: 1,
+											forced: true,
+											prompt: "俭敛：请选择重铸自己的一张牌",
+											ai(c) {
+												return 8 - get.value(c, target);
+											},
+										})
+										.forResult()) ?? {};
+								if (r2.bool && r2.cards?.length) {
+									await target.recast(r2.cards);
+								}
+							}
+						}
+					},
+				},
+			},
+			ai: {
+				threaten: 1.8,
+			},
+		},
+
+		// ================= 司马昭 =================
+		diy_zhaoran: {
+			audio: "zhaoran",
+			enable: "phaseUse",
+			usable: 1,
+			filter(event, player) {
+				return player.countCards("h") > 0;
+			},
+			async content(event, trigger, player) {
+				await player.showHandcards("昭然");
+				player.storage.diy_zhaoran_effect = [];
+				player.addTempSkill("diy_zhaoran_effect", "phaseUseAfter");
+			},
+			ai: {
+				order: 9.2,
+				result: {
+					player(player) {
+						const hs = player.getCards("h");
+						if (!hs.length) {
+							return 0;
+						}
+						const suitCount: Record<string, number> = {};
+						for (const c of hs) {
+							const s = get.suit(c, player);
+							if (s) {
+								suitCount[s] = (suitCount[s] || 0) + 1;
+							}
+						}
+						// 有单张花色或手牌数 >= 2 时积极发动昭然刷牌
+						if (Object.values(suitCount).some(v => v === 1) || hs.length >= 2) {
+							return 2.5;
+						}
+						return 0.5;
+					},
+				},
+				threaten: 2.0,
+			},
+		},
+		diy_zhaoran_effect: {
+			audio: "zhaoran",
+			charlotte: true,
+			mark: true,
+			marktext: "昭",
+			intro: {
+				name: "昭然",
+				content(storage) {
+					const arr: string[] = Array.isArray(storage) ? storage : [];
+					return arr.length
+						? `本出牌阶段已触发花色：${arr.map(s => get.translation(s)).join("、")}`
+						: "本出牌阶段失去一种花色的最后一张手牌后，摸其余三种花色牌各一张";
+				},
+			},
+			onremove: true,
+			trigger: {
+				player: "loseAfter",
+				global: ["equipAfter", "addJudgeAfter", "gainAfter", "loseAsyncAfter", "addToExpansionAfter"],
+			},
+			forced: true,
+			filter(event, player) {
+				// 仅限自己的出牌阶段内触发，弃牌阶段弃置不再触发摸牌
+				if (_status.currentPhase !== player || !event.getParent?.("phaseUse")?.name) {
+					return false;
+				}
+				const hs: Card[] = event.getl?.(player)?.hs ?? [];
+				if (!hs.length) {
+					return false;
+				}
+				const used: string[] = Array.isArray(player.storage.diy_zhaoran_effect) ? player.storage.diy_zhaoran_effect : [];
+				const validSuits = ["spade", "heart", "club", "diamond"];
+				for (const c of hs) {
+					const s = get.suit(c, player);
+					if (validSuits.includes(s) && !used.includes(s) && player.countCards("h", { suit: s }) === 0) {
+						return true;
+					}
+				}
+				return false;
+			},
+			async content(event, trigger, player) {
+				const hs: Card[] = trigger.getl?.(player)?.hs ?? [];
+				const used: string[] = Array.isArray(player.storage.diy_zhaoran_effect) ? player.storage.diy_zhaoran_effect : [];
+				const validSuits = ["spade", "heart", "club", "diamond"];
+				const triggeredSuits: string[] = [];
+				for (const c of hs) {
+					const s = get.suit(c, player);
+					if (
+						validSuits.includes(s) &&
+						!used.includes(s) &&
+						!triggeredSuits.includes(s) &&
+						player.countCards("h", { suit: s }) === 0
+					) {
+						triggeredSuits.push(s);
+					}
+				}
+				if (!triggeredSuits.length) {
+					return;
+				}
+				const gained: Card[] = [];
+				for (const lostSuit of triggeredSuits) {
+					used.add(lostSuit);
+					for (const otherSuit of validSuits) {
+						if (otherSuit === lostSuit) {
+							continue;
+						}
+						const found = get.cardPile2(c => get.suit(c) === otherSuit && !gained.includes(c));
+						if (found) {
+							gained.push(found);
+						}
+					}
+				}
+				player.storage.diy_zhaoran_effect = used;
+				player.markSkill("diy_zhaoran_effect");
+				if (gained.length && player.isIn()) {
+					await player.gain(gained, "gain2");
+				}
+			},
+		},
+		diy_choufa: {
+			audio: "zhaoran",
+			group: ["diy_choufa_damage", "diy_choufa_activate", "diy_choufa_unlimit", "diy_choufa_draw"],
+			subSkill: {
+				damage: {
+					audio: "diy_choufa",
+					trigger: {
+						player: "damageEnd",
+					},
+					direct: true,
+					async content(event, trigger, player) {
+						const vSha = { name: "sha", isCard: true };
+						const canSha =
+							player.countDiscardableCards(player, "he") > 0 &&
+							game.hasPlayer(t => t !== player && player.canUse(vSha, t, false));
+						const optDraw = "摸一张牌，下回合对来源无限出牌";
+						const optSha = "弃置一张牌，视为使用【杀】";
+						const controls = canSha ? [optDraw, optSha, "cancel2"] : [optDraw, "cancel2"];
+						const res =
+							(await player
+								.chooseControl(controls)
+								.set("prompt", "筹伐：受到伤害后，选择一项执行")
+								.set("ai", () => {
+									if (canSha && player.countCards("he") >= 2) {
+										const goodTarget = game.findPlayer(
+											t =>
+												t !== player &&
+												player.canUse(vSha, t, false) &&
+												get.attitude(player, t) < 0 &&
+												(t.hp <= 2 || get.effect(t, vSha, player, player) > 0.8)
+										);
+										if (goodTarget) {
+											return optSha;
+										}
+									}
+									return optDraw;
+								})
+								.forResult()) ?? {};
+						const choice = res.control;
+						if (!choice || choice === "cancel2") {
+							return;
+						}
+						player.logSkill("diy_choufa");
+						if (choice === optDraw) {
+							await player.draw(1);
+							if (trigger.source?.isIn() && trigger.source !== player) {
+								if (!Array.isArray(player.storage.diy_choufa_pending)) {
+									player.storage.diy_choufa_pending = [];
+								}
+								player.storage.diy_choufa_pending.add(trigger.source);
+							}
+						} else if (choice === optSha) {
+							const dRes =
+								(await player
+									.chooseToDiscard({
+										position: "he",
+										selectCard: 1,
+										forced: false,
+										prompt: "筹伐：弃置一张牌以视为使用一张【杀】",
+										ai(card) {
+											return 6.5 - get.value(card, player);
+										},
+									})
+									.forResult()) ?? {};
+							if (!dRes.bool || !dRes.cards?.length || !player.isIn()) {
+								return;
+							}
+							const tRes =
+								(await player
+									.chooseTarget({
+										prompt: "筹伐：选择一名合法目标视为对其使用一张【杀】",
+										filterTarget(card, p, target) {
+											return target !== p && p.canUse(vSha, target, false);
+										},
+										forced: true,
+										ai(target) {
+											return get.effect(target, vSha, player, player);
+										},
+									})
+									.forResult()) ?? {};
+							if (tRes.bool && tRes.targets?.length && player.isIn()) {
+								await player.useCard(vSha, tRes.targets[0], false);
+							}
+						}
+					},
+				},
+				activate: {
+					trigger: {
+						player: ["phaseBegin", "phaseAfter"],
+					},
+					silent: true,
+					async content(event, trigger, player) {
+						if (trigger.name === "phase" && trigger.getParent()?.name !== "phaseAfter") {
+							// phaseBegin：激活上轮积攒的无限出牌目标
+							const pending: Player[] = Array.isArray(player.storage.diy_choufa_pending)
+								? player.storage.diy_choufa_pending.filter((p: Player) => p?.isIn?.())
+								: [];
+							player.storage.diy_choufa_unlimit = pending;
+							player.storage.diy_choufa_pending = [];
+						}
+					},
+				},
+				unlimit: {
+					charlotte: true,
+					trigger: {
+						player: "phaseAfter",
+					},
+					silent: true,
+					mod: {
+						cardUsableTarget(card, player, target) {
+							const list: Player[] = player.storage.diy_choufa_unlimit ?? [];
+							if (list.includes(target)) {
+								return true;
+							}
+						},
+					},
+					async content(event, trigger, player) {
+						player.storage.diy_choufa_unlimit = [];
+					},
+				},
+				draw: {
+					audio: "diy_choufa",
+					trigger: {
+						global: "phaseEnd",
+					},
+					forced: true,
+					filter(event, player) {
+						const dmg = player.getHistory("sourceDamage", evt => evt.num > 0).reduce((s, e) => s + (e.num || 0), 0);
+						return dmg > 0;
+					},
+					async content(event, trigger, player) {
+						const dmg = player.getHistory("sourceDamage", evt => evt.num > 0).reduce((s, e) => s + (e.num || 0), 0);
+						if (dmg > 0) {
+							await player.draw(dmg);
+						}
+					},
+				},
+			},
+			ai: {
+				maixie: true,
+				threaten: 1.9,
+			},
+		},
+		diy_dingpan: {
+			audio: "zhaoran",
+			zhuSkill: true,
+			locked: true,
+			mod: {
+				inRange(from, to) {
+					const player = get.event()?.player;
+					if (!from || !to || from === to || inDingpanRangeCheck) {
+						return;
+					}
+					if (!from.hasSkill?.("diy_dingpan")) {
+						return;
+					}
+					inDingpanRangeCheck = true;
+					try {
+						if (game.hasPlayer(p => p !== from && p.group === "jin" && p.inRange(to))) {
+							return true;
+						}
+					} finally {
+						inDingpanRangeCheck = false;
+					}
+				},
+			},
+			ai: {
+				threaten: 1.3,
+			},
+		},
+
+		// ================= 晋·司马懿 =================
+		diy_mouju: {
+			audio: "guicai",
+			group: ["diy_mouju_bottom", "diy_mouju_discard", "diy_mouju_clear"],
+			subSkill: {
+				bottom: {
+					audio: "guicai",
+					trigger: {
+						global: [
+							"phaseZhunbeiEnd",
+							"phaseJudgeEnd",
+							"phaseDrawEnd",
+							"phaseUseEnd",
+							"phaseDiscardEnd",
+							"phaseJieshuEnd",
+						],
+					},
+					filter(event, player) {
+						if (ui.cardPile.childElementCount <= 0) {
+							return false;
+						}
+						if (_status.currentPhase === player) {
+							return true;
+						}
+						return !player.storage.diy_mouju_out_used;
+					},
+					check() {
+						return true;
+					},
+					prompt2: "观看牌堆底三张牌，获得其中一张，将其余任意张置于牌堆顶",
+					async content(event, trigger, player) {
+						if (_status.currentPhase !== player) {
+							player.storage.diy_mouju_out_used = true;
+						}
+						const count = Math.min(3, ui.cardPile.childElementCount);
+						if (count <= 0) {
+							return;
+						}
+						const bottomCards: Card[] = get.bottomCards(count);
+						if (!bottomCards.length) {
+							return;
+						}
+						let picked: Card = bottomCards[0];
+						if (bottomCards.length > 1) {
+							const { bool, links } =
+								(await player
+									.chooseCardButton(bottomCards, true, "谋局：选择获得其中一张牌")
+									.set("ai", (button: any) => {
+										const c: Card = button.link;
+										const bonus = ["tao", "wuzhong", "shunshou", "guohe", "sha", "shan"].includes(c.name) ? 2 : 0;
+										return get.value(c, player) + bonus;
+									})
+									.forResult()) ?? {};
+							if (bool && links?.length) {
+								picked = links[0];
+							}
+						}
+						const rest: Card[] = bottomCards.filter(c => c !== picked);
+						await player.gain(picked, "gain2");
+						if (!rest.length) {
+							return;
+						}
+						let toTop: Card[] = [];
+						if (player.isIn()) {
+							const nextDrawer = _status.currentPhase?.getNext?.() ?? player.getNext();
+							const nextIsAlly = Boolean(nextDrawer && get.attitude(player, nextDrawer) > 0);
+							const { bool, links } =
+								(await player
+									.chooseCardButton(rest, [1, rest.length], "谋局：选择将任意张剩余牌置于牌堆顶（取消则全部留于牌堆底）", false)
+									.set("ai", (button: any) => {
+										const c: Card = button.link;
+										const v = get.value(c, player);
+										// 下家是队友时把好牌放顶；下家是敌人时把烂牌放顶坑敌、把好牌留底给己方【谋局】/【鹰见】
+										return nextIsAlly ? v - 5.5 : 4.8 - v;
+									})
+									.forResult()) ?? {};
+							if (bool && Array.isArray(links) && links.length) {
+								toTop = links.slice();
+							}
+						}
+						const toBottom = rest.filter(c => !toTop.includes(c));
+						for (let i = toTop.length - 1; i >= 0; i--) {
+							ui.cardPile.insertBefore(toTop[i], ui.cardPile.firstChild);
+						}
+						for (const c of toBottom) {
+							ui.cardPile.appendChild(c);
+						}
+						game.updateRoundNumber();
+						if (toTop.length) {
+							game.log(player, "将", toTop.length, "张牌置于了牌堆顶");
+						}
+					},
+				},
+				discard: {
+					audio: "guicai",
+					trigger: {
+						player: "phaseDiscardAfter",
+					},
+					filter(event, player) {
+						let found = false;
+						player.getHistory("lose", (evt: any) => {
+							if (!found && evt.getParent?.("phaseDiscard") === event && Array.isArray(evt.cards)) {
+								if (evt.cards.some((c: Card) => get.position(c, true) === "d")) {
+									found = true;
+								}
+							}
+							return false;
+						});
+						return found;
+					},
+					async cost(event, trigger, player) {
+						const discarded: Card[] = [];
+						player.getHistory("lose", (evt: any) => {
+							if (evt.getParent?.("phaseDiscard") === trigger && Array.isArray(evt.cards)) {
+								for (const c of evt.cards) {
+									if (get.position(c, true) === "d" && !discarded.includes(c)) {
+										discarded.push(c);
+									}
+								}
+							}
+							return false;
+						});
+						if (!discarded.length) {
+							event.result = { bool: false };
+							return;
+						}
+						const { bool, links } =
+							(await player
+								.chooseCardButton(discarded, [1, discarded.length], "谋局：可以将任意张本阶段弃置的牌置于牌堆底", false)
+								.set("ai", (button: any) => {
+									const c: Card = button.link;
+									// 优先将桃/无中/顺手/过拆/杀/决斗等可在回合外【鹰见】立即打出的牌埋入牌堆底
+									const yingjianBonus = ["tao", "wuzhong", "shunshou", "guohe", "sha", "juedou", "nanman", "wanjian"].includes(c.name)
+										? 3.5
+										: 0;
+									const score = get.value(c, player) + yingjianBonus;
+									return score >= 5 ? score : 0;
+								})
+								.forResult()) ?? {};
+						event.result = {
+							bool: Boolean(bool && Array.isArray(links) && links.length),
+							cards: links ?? [],
+						};
+					},
+					async content(event, trigger, player) {
+						const cards: Card[] = (event.cards ?? []).filter((c: Card) => get.position(c, true) === "d");
+						if (!cards.length) {
+							return;
+						}
+						for (const c of cards) {
+							ui.cardPile.appendChild(c);
+						}
+						game.updateRoundNumber();
+						game.log(player, "将", cards.length, "张本阶段弃置的牌置于了牌堆底");
+					},
+				},
+				clear: {
+					trigger: {
+						global: "phaseAfter",
+					},
+					silent: true,
+					async content(event, trigger, player) {
+						player.storage.diy_mouju_out_used = false;
+					},
+				},
+			},
+			ai: {
+				threaten: 2.0,
+			},
+		},
+		diy_yingjian: {
+			audio: "fankui",
+			locked: true,
+			group: ["diy_yingjian_skip", "diy_yingjian_phase", "diy_yingjian_damage"],
+			subSkill: {
+				skip: {
+					trigger: {
+						player: ["phaseJudgeBefore", "phaseUseBefore"],
+					},
+					forced: true,
+					async content(event, trigger) {
+						trigger.cancel();
+					},
+				},
+				phase: {
+					audio: "fankui",
+					trigger: {
+						player: ["phaseZhunbeiBegin", "phaseDrawBegin", "phaseDiscardBegin", "phaseJieshuBegin"],
+					},
+					forced: true,
+					async content(event, trigger, player) {
+						await player.draw(1);
+						if (!player.isIn() || !player.countCards("h")) {
+							return;
+						}
+						await player.chooseToUse({
+							prompt: "发动【鹰见】：你可以使用一张牌（点击取消跳过）",
+							filterCard(card, p) {
+								if (get.position(card) !== "h") {
+									return false;
+								}
+								const info = get.info(card);
+								if (!info || info.enable === false) {
+									return false;
+								}
+								if (card.name === "tao" && !p.isDamaged()) {
+									return false;
+								}
+								return Boolean(p.hasUseTarget(card, false, false));
+							},
+							addCount: false,
+						});
+					},
+				},
+				damage: {
+					audio: "fankui",
+					trigger: {
+						player: "damageEnd",
+					},
+					getIndex(event) {
+						return event.num;
+					},
+					filter(event, player) {
+						return _status.currentPhase !== player && ui.cardPile.childElementCount > 0;
+					},
+					check() {
+						return true;
+					},
+					prompt2: "亮出牌堆底三张牌，使用其中至多一张牌（其余置入弃牌堆）",
+					async content(event, trigger, player) {
+						const count = Math.min(3, ui.cardPile.childElementCount);
+						if (count <= 0) {
+							return;
+						}
+						const cards: Card[] = get.bottomCards(count);
+						if (!cards.length) {
+							return;
+						}
+						await game.cardsGotoOrdering(cards);
+						await player.showCards(cards, "鹰见：亮出牌堆底三张牌");
+						if (cards.length > 0 && player.isIn()) {
+							const usable = cards.filter(c => {
+								const info = get.info(c);
+								if (!info || info.enable === false) {
+									return false;
+								}
+								if (c.name === "tao" && !player.isDamaged()) {
+									return false;
+								}
+								return Boolean(player.hasUseTarget(c, false, false));
+							});
+							if (usable.length) {
+								const { bool, links } =
+									(await player
+										.chooseCardButton(usable, "鹰见：选择使用其中至多一张牌（点击取消不使用）", false)
+										.set("ai", (button: any) => {
+											const c: Card = button.link;
+											const base = player.getUseValue(c, false);
+											if (base <= 0) {
+												return 0;
+											}
+											const bonus =
+												c.name === "tao"
+													? 6
+													: c.name === "wuzhong"
+														? 4.5
+														: ["shunshou", "guohe", "juedou", "sha"].includes(c.name)
+															? 2.5
+															: 0;
+											return base + bonus;
+										})
+										.forResult()) ?? {};
+								if (bool && links?.length) {
+									const chosen: Card = links[0];
+									const useRes = (await player.chooseUseTarget(chosen, [chosen], false).forResult()) ?? {};
+									if (useRes.bool) {
+										cards.remove(chosen);
+									}
+								}
+							}
+						}
+						const leftover = cards.filter(c => get.position(c, true) === "o");
+						if (leftover.length) {
+							await game.cardsDiscard(leftover);
+						}
+					},
+				},
+			},
+			ai: {
+				maixie: true,
+				maixie_hp: true,
+				threaten: 2.1,
+			},
+		},
 	},
 	translate: {
 		diy_xjyh_limi: "李密",
 		diy_xjyh_zhanghua: "张华",
 		diy_xjyh_yanghu: "羊祜",
+		diy_xjyh_wangyuanji: "王元姬",
+		diy_xjyh_simazhao: "司马昭",
+		diy_xjyh_simayi: "晋·司马懿",
+		diy_mouju: "谋局",
+		diy_mouju_bottom: "谋局",
+		diy_mouju_discard: "谋局",
+		diy_mouju_info:
+			"每个阶段结束时（你的回合外每回合限一次），你可以观看牌堆底三张牌，获得其中一张牌，然后将剩余牌中任意张置于牌堆顶（其余留于牌堆底）；你的弃牌阶段，你可以将任意张本阶段弃置的牌置于牌堆底。",
+		diy_yingjian: "鹰见",
+		diy_yingjian_skip: "鹰见",
+		diy_yingjian_phase: "鹰见",
+		diy_yingjian_damage: "鹰见",
+		diy_yingjian_info:
+			"锁定技，你跳过判定阶段和出牌阶段；你回合内的每个阶段开始时，你可以摸一张牌并使用一张牌；你的回合外，当你受到1点伤害后，你可以亮出牌堆底三张牌，使用其中至多一张牌（其余置入弃牌堆）。",
+		diy_zhaoran: "昭然",
+		diy_zhaoran_effect: "昭然",
+		diy_zhaoran_info:
+			"出牌阶段限一次，你可以展示所有手牌。若如此做，本出牌阶段每当你失去一种花色的最后一张手牌后，你从牌堆中获得其余三种花色的牌各一张（每种花色每回合限一次）。",
+		diy_choufa: "筹伐",
+		diy_choufa_damage: "筹伐",
+		diy_choufa_draw: "筹伐",
+		diy_choufa_info:
+			"当你受到伤害后，你可以选择一项：1.摸一张牌，下回合你对伤害来源使用牌无次数限制；2.弃置一张牌，视为对一名合法目标使用一张【杀】。每名角色的回合结束时，你摸X张牌（X为你本回合造成的伤害值）。",
+		diy_dingpan: "定叛",
+		diy_dingpan_info: "主公技，锁定技，晋势力角色攻击范围内的角色视为在你的攻击范围内。",
+		diy_shiren: "识人",
+		diy_shiren_info:
+			"每轮限一次，一名其他角色的准备阶段，你可以观看其手牌并选择其中一张牌，将此牌与牌堆顶随机两张牌及本回合此前猜测过的牌混合，你猜测哪张为其手牌。若猜对，你重复此流程；若猜错，你亮出所有猜测牌，获得其中X种花色的所有牌（X为猜对次数，至少为1；未被获得的原手牌归还该角色，其余置入弃牌堆）。",
+		diy_jianlian: "俭敛",
+		diy_jianlian_discard: "俭敛",
+		diy_jianlian_info:
+			"锁定技，你于回合外获得的牌不计入手牌上限（称为“俭”）；当“俭”牌进入弃牌堆后，你可以将之交给一名其他角色，然后你与其各重铸一张牌。",
 		diy_xjyh_dezheng_trick: "德政",
 		diy_xjyh_dezheng_trick_bg: "德",
 		diy_xjyh_dezheng_trick_info: "判定时，若判定牌与原牌颜色相同，你可以无距离次数限制视为使用原牌；若不同，你获得判定牌。",

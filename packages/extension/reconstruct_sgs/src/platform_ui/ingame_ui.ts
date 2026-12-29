@@ -594,12 +594,187 @@ function refreshAllJudgePills(): void {
 	}
 }
 
+function refreshSeatBadges(): void {
+	if (!document.body.classList.contains("diy-platform-ingame")) {
+		return;
+	}
+	const allPlayers: Player[] = [...(game.players || []), ...(game.dead || [])];
+	if (!allPlayers.length) {
+		return;
+	}
+	const starter: Player | undefined = (_status as any).firstAct || (_status as any).firstAct2 || game.zhu || game.players?.[0];
+	const ordered: Player[] = [];
+	if (starter) {
+		let cur: Player | undefined = starter;
+		const limit = allPlayers.length + 2;
+		for (let step = 0; step < limit && cur && !ordered.includes(cur); step++) {
+			ordered.push(cur);
+			cur = (cur as any).next;
+		}
+	}
+	for (const p of allPlayers) {
+		if (!ordered.includes(p)) {
+			ordered.push(p);
+		}
+	}
+	for (let i = 0; i < ordered.length; i++) {
+		const p = ordered[i] as any;
+		if (!p || typeof p.querySelector !== "function") {
+			continue;
+		}
+		const seatText = `${i + 1}号`;
+		let badge = p.querySelector(":scope > .diy-seat-badge") as HTMLElement | null;
+		if (!badge) {
+			badge = document.createElement("span");
+			badge.className = "diy-seat-badge";
+			p.appendChild(badge);
+		}
+		if (badge.textContent !== seatText) {
+			badge.textContent = seatText;
+		}
+	}
+}
+
+function refreshHandcardLayout(): void {
+	if (!document.body.classList.contains("diy-platform-ingame")) {
+		return;
+	}
+	const meWrap = document.getElementById("me") as HTMLElement | null;
+	const heroEl = document.querySelector('#arena > .player[data-position="0"]') as HTMLElement | null;
+	const handContainer =
+		(document.querySelector("#me #handcards1 > div") as HTMLElement | null) ||
+		(document.querySelector("#me .handcards") as HTMLElement | null);
+	if (!meWrap || !heroEl || !handContainer) {
+		return;
+	}
+	const heroRect = heroEl.getBoundingClientRect();
+	const meRect = meWrap.getBoundingClientRect();
+	if (heroRect.width <= 0) {
+		return;
+	}
+	// 严格保证手牌区右侧距离右下角自己武将牌左侧至少保留 24px 安全间隙
+	const maxHandWidth = Math.max(220, Math.floor(heroRect.left - meRect.left - 24));
+	meWrap.style.maxWidth = `${maxHandWidth}px`;
+	meWrap.style.width = `${maxHandWidth}px`;
+	const hc1 = document.getElementById("handcards1") as HTMLElement | null;
+	if (hc1) {
+		hc1.style.maxWidth = `${maxHandWidth}px`;
+		hc1.style.width = `${maxHandWidth}px`;
+	}
+
+	const cards = Array.from(handContainer.children).filter(
+		el => el.classList.contains("card") && !el.classList.contains("removing")
+	) as HTMLElement[];
+	const n = cards.length;
+	if (n === 0) {
+		handContainer.classList.remove("diy-hand-collapsed");
+		return;
+	}
+
+	const cardW = cards[0].offsetWidth || 105;
+	const gap = 8;
+	const flatWidth = n * cardW + Math.max(0, n - 1) * gap;
+	const minNameVisible = Math.max(38, Math.round(cardW * 0.36));
+
+	if (n === 1 || flatWidth <= maxHandWidth) {
+		handContainer.classList.remove("diy-hand-collapsed");
+		handContainer.style.width = `${Math.max(flatWidth, maxHandWidth)}px`;
+		if (hc1) {
+			hc1.classList.remove("diy-hand-scrollable");
+		}
+		for (let i = 0; i < n; i++) {
+			const c = cards[i];
+			const isSelected = c.classList.contains("selected");
+			const x = i * (cardW + gap);
+			c.style.position = "absolute";
+			c.style.left = "0px";
+			c.style.marginLeft = "0px";
+			c.style.transform = isSelected ? `translate3d(${x}px, -22px, 0)` : `translate3d(${x}px, 0, 0)`;
+			c.style.zIndex = isSelected ? "60" : String(i + 1);
+		}
+		return;
+	}
+
+	// 自动重叠折叠：保留每张牌左侧竖排牌名条（minNameVisible >= 38px）不被遮挡
+	handContainer.classList.add("diy-hand-collapsed");
+	const step = Math.max(minNameVisible, Math.floor((maxHandWidth - cardW) / (n - 1)));
+	const selectedIdx = cards.findIndex(c => c.classList.contains("selected"));
+	const nudge = selectedIdx >= 0 ? Math.min(26, Math.max(16, Math.round(cardW * 0.22))) : 0;
+
+	for (let i = 0; i < n; i++) {
+		const c = cards[i];
+		const isSelected = c.classList.contains("selected");
+		const x = i * step + (selectedIdx >= 0 && i > selectedIdx ? nudge : 0);
+		c.style.position = "absolute";
+		c.style.left = "0px";
+		c.style.marginLeft = "0px";
+		c.style.transform = isSelected ? `translate3d(${x}px, -22px, 0)` : `translate3d(${x}px, 0, 0)`;
+		c.style.zIndex = isSelected ? "60" : String(i + 1);
+	}
+
+	const totalW = cardW + (n - 1) * step + nudge + 8;
+	handContainer.style.width = `${Math.max(totalW, maxHandWidth)}px`;
+	if (hc1) {
+		hc1.classList.toggle("diy-hand-scrollable", totalW > maxHandWidth + 2);
+	}
+}
+
+function mountHandcardCollapseEnhancer(): void {
+	if ((window as any)._diyHandCollapseInstalled) {
+		return;
+	}
+	(window as any)._diyHandCollapseInstalled = true;
+
+	// 劫持无名杀原生 ui.updatehl，每次手牌增减/选中后立即重算安全防遮挡折叠布局
+	const origUpdatehl = (ui as any).updatehl;
+	if (typeof origUpdatehl === "function") {
+		(ui as any).updatehl = function (...args: any[]) {
+			const ret = origUpdatehl.apply(this, args);
+			requestAnimationFrame(refreshHandcardLayout);
+			return ret;
+		};
+	}
+
+	window.addEventListener("resize", () => requestAnimationFrame(refreshHandcardLayout));
+	document.addEventListener(
+		"click",
+		e => {
+			const target = e.target as HTMLElement | null;
+			if (target?.closest("#me")) {
+				setTimeout(refreshHandcardLayout, 20);
+			}
+		},
+		true
+	);
+	// 极端手牌数时支持鼠标滚轮横向丝滑滚动
+	document.addEventListener(
+		"wheel",
+		e => {
+			const hc1 = document.getElementById("handcards1") as HTMLElement | null;
+			if (!hc1 || !hc1.classList.contains("diy-hand-scrollable")) {
+				return;
+			}
+			const target = e.target as HTMLElement | null;
+			if (target?.closest("#me")) {
+				e.preventDefault();
+				hc1.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX;
+			}
+		},
+		{ passive: false }
+	);
+}
+
 function mountJudgeZoneEnhancer(): void {
 	if ((window as any)._diyJudgeTimer) {
 		return;
 	}
-	(window as any)._diyJudgeTimer = setInterval(refreshAllJudgePills, 350);
-	refreshAllJudgePills();
+	const tick = () => {
+		refreshAllJudgePills();
+		refreshSeatBadges();
+		refreshHandcardLayout();
+	};
+	(window as any)._diyJudgeTimer = setInterval(tick, 350);
+	tick();
 }
 
 export function installInGamePlatformUI(_room: RoomConfig): void {
@@ -609,5 +784,6 @@ export function installInGamePlatformUI(_room: RoomConfig): void {
 	registerOpeningMulliganSkill();
 	mountTopRightMenu();
 	mountBottomLeftPropsAndChat();
+	mountHandcardCollapseEnhancer();
 	mountJudgeZoneEnhancer();
 }

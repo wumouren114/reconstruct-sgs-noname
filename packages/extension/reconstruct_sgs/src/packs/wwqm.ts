@@ -108,10 +108,18 @@ export const wwqmPack: PackBundle = {
 			skills: ["diy_wwqm_weimu", "diy_wwqm_jianshu", "diy_wwqm_zhenji"],
 			img: "extension/reconstruct_sgs/image/character/diy_wwqm_jiaxu.webp",
 		},
+		diy_wwqm_fazheng: {
+			sex: "male",
+			group: "shu",
+			hp: 3,
+			skills: ["diy_wwqm_dingjun", "diy_wwqm_baoen", "diy_wwqm_jiyuan"],
+			img: "extension/reconstruct_sgs/image/character/diy_wwqm_fazheng.webp",
+		},
 	},
 	characterTitle: {
 		diy_wwqm_liru: "火锁洛阳",
 		diy_wwqm_jiaxu: "毒士",
+		diy_wwqm_fazheng: "翼赞定军",
 	},
 	skill: {
 		// ================= 全局「连接牌」底层机制 =================
@@ -182,15 +190,16 @@ export const wwqmPack: PackBundle = {
 					for (const c of triggered) {
 						delete c.storage.diy_wwqm_linked;
 					}
-					// 2. 扫描全场存活角色 hej 区域中剩余带「连」标记的牌，先统一清标（彻底防递归死循环）
+					// 2. 扫描全场存活角色 hej 及武将牌前 x 区域中剩余带「连」标记的牌，先统一清标（彻底防递归死循环）
 					const byOwner: { owner: Player; cards: Card[] }[] = [];
 					for (const p of game.filterPlayer()) {
-						const pLinked = p.getCards("hej", c => Boolean(c.storage?.diy_wwqm_linked));
+						const pLinked = p.getCards("hejx", c => Boolean(c.storage?.diy_wwqm_linked));
 						if (pLinked.length) {
 							for (const c of pLinked) {
 								delete c.storage.diy_wwqm_linked;
 							}
 							p.removeGaintag("diy_wwqm_linked", pLinked);
+							p.removeGaintag("diy_wwqm_linked_exile", pLinked);
 							byOwner.push({ owner: p, cards: pLinked });
 						}
 					}
@@ -199,9 +208,76 @@ export const wwqmPack: PackBundle = {
 						game.log("【连】牌引爆！场上其余所有被连接的牌均置入弃牌堆");
 						for (const entry of byOwner) {
 							if (entry.owner.isIn()) {
-								const stillOwned = entry.cards.filter(c => entry.owner.getCards("hej").includes(c));
+								const stillOwned = entry.cards.filter(c => entry.owner.getCards("hejx").includes(c));
 								if (stillOwned.length) {
 									await entry.owner.loseToDiscardpile({ cards: stillOwned });
+								}
+							}
+						}
+					}
+				} finally {
+					_status._diyLinkedTriggering = false;
+				}
+			},
+		},
+		_diy_wwqm_linked_gain: {
+			charlotte: true,
+			trigger: {
+				global: "gainAfter",
+			},
+			forced: true,
+			popup: false,
+			filter(event) {
+				if (_status._diyLinkedTriggering) {
+					return false;
+				}
+				const gainer: Player | undefined = event.player;
+				if (!gainer?.isIn()) {
+					return false;
+				}
+				const cards: Card[] = Array.isArray(event.cards) ? event.cards : [];
+				if (!cards.some(c => Boolean(c.storage?.diy_wwqm_linked))) {
+					return false;
+				}
+				// 仅当获得的是另一名角色区域内的连接牌时触发连锁获得
+				const fromOther = game.hasPlayer(p => p !== gainer && (event.getl?.(p)?.cards2 ?? []).some((c: Card) => Boolean(c.storage?.diy_wwqm_linked)));
+				if (!fromOther) {
+					return false;
+				}
+				return game.hasPlayer(p => p !== gainer && p.hasCards("hej", c => Boolean(c.storage?.diy_wwqm_linked)));
+			},
+			async content(event, trigger) {
+				if (_status._diyLinkedTriggering) {
+					return;
+				}
+				const gainer: Player | undefined = trigger.player;
+				if (!gainer?.isIn()) {
+					return;
+				}
+				_status._diyLinkedTriggering = true;
+				try {
+					const byOwner: { owner: Player; cards: Card[] }[] = [];
+					for (const p of game.filterPlayer()) {
+						if (p === gainer) {
+							continue;
+						}
+						const pLinked = p.getCards("hej", c => Boolean(c.storage?.diy_wwqm_linked));
+						if (pLinked.length) {
+							byOwner.push({ owner: p, cards: pLinked });
+						}
+					}
+					if (byOwner.length) {
+						game.log("【连】牌连锁转移！", gainer, "一并获得场上其余所有被连接的牌");
+						for (const entry of byOwner) {
+							if (!entry.owner.isIn() || !gainer.isIn()) {
+								continue;
+							}
+							const stillOwned = entry.cards.filter(c => entry.owner.getCards("hej").includes(c));
+							if (stillOwned.length) {
+								await gainer.gain(stillOwned, entry.owner, "giveAuto");
+								const gainedInHand = stillOwned.filter(c => gainer.getCards("h").includes(c));
+								if (gainedInHand.length) {
+									gainer.addGaintag(gainedInHand, "diy_wwqm_linked");
 								}
 							}
 						}
@@ -236,28 +312,39 @@ export const wwqmPack: PackBundle = {
 				}
 				_status._diyLinkedTriggering = true;
 				try {
-					for (const c of triggered) {
-						delete c.storage.diy_wwqm_linked;
-					}
 					const byOwner: { owner: Player; cards: Card[] }[] = [];
 					for (const p of game.filterPlayer()) {
-						const pLinked = p.getCards("hej", c => Boolean(c.storage?.diy_wwqm_linked));
+						const pLinked = p.getCards("hej", c => Boolean(c.storage?.diy_wwqm_linked) && !triggered.includes(c));
 						if (pLinked.length) {
-							for (const c of pLinked) {
-								delete c.storage.diy_wwqm_linked;
-							}
-							p.removeGaintag("diy_wwqm_linked", pLinked);
 							byOwner.push({ owner: p, cards: pLinked });
 						}
 					}
 					const targetOwner: Player | undefined = trigger.player;
 					if (byOwner.length && targetOwner?.isIn()) {
-						game.log("【连】牌连锁移出游戏！场上其余所有被连接的牌一并移出至同一区域");
 						const gaintags: string[] = Array.isArray(trigger.gaintag)
 							? trigger.gaintag.slice()
 							: trigger.gaintag
 								? [trigger.gaintag]
 								: [];
+						// 计数/消耗型或永久封存型武将牌前标记（钟会权/谋徐盛疑城/孙权业/黄忠矢/李密敕/马谡兵/黄月英机巧）：
+						// 其余连接牌一并移出游戏挂独立标记「连(移出)」，不计入其专属标记数；待任一连接牌进弃牌堆或该武将阵亡时一并入弃牌堆清标。
+						// 陆逊【谦逊】、张飞【嗔怒】、贾诩【帷幕】等直接收回型武将则保留原标记正常收回，且牌上仍保留「连」标记。
+						const EXILE_ONLY_TAGS = new Set([
+							"diy_cwwz_quanji",
+							"diy_jbhc_yicheng",
+							"diy_sftx_tongye",
+							"diy_whxh_beishi",
+							"diy_xiaoshan",
+							"diy_chi",
+							"diy_jhbf_tanbing",
+							"diy_jiqiao",
+						]);
+						const isExileOnly = gaintags.some(t => EXILE_ONLY_TAGS.has(t));
+						game.log(
+							isExileOnly
+								? "【连】牌连锁移出游戏！场上其余被连接的牌一并暂存移出（不计作该武将专属标记牌）"
+								: "【连】牌连锁置入武将牌前！场上其余所有被连接的牌一并移入"
+						);
 						for (const entry of byOwner) {
 							if (!entry.owner.isIn()) {
 								continue;
@@ -270,9 +357,14 @@ export const wwqmPack: PackBundle = {
 								await targetOwner.loseToSpecial(stillOwned, trigger.special, entry.owner);
 							} else {
 								const next = targetOwner.addToExpansion(stillOwned, entry.owner, "giveAuto");
-								for (const tag of gaintags) {
-									next.gaintag.add(tag);
+								if (isExileOnly) {
+									next.gaintag.add("diy_wwqm_linked_exile");
+								} else {
+									for (const tag of gaintags) {
+										next.gaintag.add(tag);
+									}
 								}
+								next.gaintag.add("diy_wwqm_linked");
 								await next;
 							}
 						}
@@ -1659,10 +1751,427 @@ export const wwqmPack: PackBundle = {
 				await g;
 			},
 		},
+
+		// ================= 法正 =================
+		diy_wwqm_yuan: {
+			charlotte: true,
+			marktext: "怨",
+			intro: {
+				name: "怨",
+				content: "当前拥有 # 枚“怨”标记（法正对你使用【杀】时可移去1枚并摸1张牌、此【杀】不计次数）",
+			},
+		},
+		diy_wwqm_dingjun: {
+			audio: "enyuan",
+			trigger: {
+				player: "phaseZhunbeiBegin",
+			},
+			check() {
+				return true;
+			},
+			prompt2: "定军：你可以先弃置（全区域）或重铸（仅手牌）任意张牌，再将区域总牌数调整至5并获得对应效果",
+			async executeDingjun(player: Player, isJieshu: boolean) {
+				if (!player.isIn()) {
+					return;
+				}
+				// 1. 可先弃置任意张牌（全区域 hej）
+				if (player.countCards("hej") > 0) {
+					const discRes =
+						(await player
+							.chooseCard({
+								prompt: "定军：可先弃置任意张牌（手牌/装备/判定区），直接点取消则跳过",
+								position: "hej",
+								selectCard: [1, Infinity],
+								filterCard(card) {
+									return lib.filter.cardDiscardable(card, player);
+								},
+								ai(card) {
+									// 优先弃掉判定区负面延时锦囊
+									if (get.position(card) === "j") {
+										return 10;
+									}
+									// 若当前总牌数恰好为 5 且手里有好输出牌，不轻易破坏强命状态
+									const curTotal = player.countCards("hej");
+									if (curTotal === 5 && player.hasCard(c => c.name === "sha" || c.name === "juedou", "h")) {
+										return 0;
+									}
+									if (get.position(card) === "e") {
+										return 0;
+									}
+									return 4.5 - get.value(card, player);
+								},
+							})
+							.forResult()) ?? {};
+					if (discRes.bool && discRes.cards?.length && player.isIn()) {
+						await player.discard(discRes.cards);
+					}
+				}
+				// 2. 可重铸任意张手牌（仅手牌区 h，装备与判定区不可重铸）
+				if (player.isIn() && player.countCards("h") > 0) {
+					const recRes =
+						(await player
+							.chooseCard({
+								prompt: "定军：可重铸任意张手牌（装备与判定区不可重铸），直接点取消则跳过",
+								position: "h",
+								selectCard: [1, Infinity],
+								ai(card) {
+									if (card.name === "tao" || card.name === "wuxie" || card.name === "wuzhong") {
+										return 0;
+									}
+									return 5.5 - get.value(card, player);
+								},
+							})
+							.forResult()) ?? {};
+					if (recRes.bool && recRes.cards?.length && player.isIn()) {
+						await player.recast(recRes.cards);
+					}
+				}
+				if (!player.isIn()) {
+					return;
+				}
+				// 3. 将全部区域（hej）总牌数调整至 5
+				const total = player.countCards("hej");
+				if (total < 5) {
+					await player.draw(5 - total);
+					if (player.isIn()) {
+						player.addTempSkill("diy_wwqm_dingjun_max");
+					}
+				} else if (total === 5) {
+					player.addTempSkill("diy_wwqm_dingjun_hit");
+					game.log(player, "【定军】区域牌数恰好为5，本回合使用牌不可被响应");
+				} else {
+					await player.chooseToDiscard("hej", total - 5, true);
+					if (!isJieshu && player.isIn()) {
+						player.addTempSkill("diy_wwqm_dingjun_jieshu");
+					}
+				}
+			},
+			async content(event, trigger, player) {
+				await (lib.skill.diy_wwqm_dingjun as any).executeDingjun(player, false);
+			},
+			subSkill: {
+				max: {
+					charlotte: true,
+					mod: {
+						maxHandcard(player, num) {
+							return num + 2;
+						},
+					},
+				},
+				hit: {
+					charlotte: true,
+					trigger: {
+						player: "useCard",
+					},
+					forced: true,
+					popup: false,
+					async content(event, trigger) {
+						trigger.directHit.addArray(game.players);
+					},
+				},
+				jieshu: {
+					audio: "enyuan",
+					charlotte: true,
+					trigger: {
+						player: "phaseJieshuBegin",
+					},
+					check() {
+						return true;
+					},
+					prompt2: "定军：结束阶段可再次发动一次【定军】",
+					async content(event, trigger, player) {
+						await (lib.skill.diy_wwqm_dingjun as any).executeDingjun(player, true);
+					},
+				},
+			},
+			ai: {
+				threaten: 2.1,
+			},
+		},
+		diy_wwqm_baoen: {
+			audio: "enyuan",
+			enable: "phaseUse",
+			position: "h",
+			selectCard: [1, Infinity],
+			filter(event, player) {
+				return player.hasCard(
+					c =>
+						!c.hasGaintag("diy_wwqm_en_card") &&
+						(get.type(c) === "basic" || get.type(c, "trick") === "trick") &&
+						(["tao", "jiu", "wuzhong", "tiesuo", "taoyuan", "wugu", "huogong"].includes(c.name) ||
+							lib.filter.targetEnabled2(c, player, player)),
+					"h"
+				);
+			},
+			filterCard(card, player) {
+				if (card.hasGaintag("diy_wwqm_en_card")) {
+					return false;
+				}
+				if (get.type(card) !== "basic" && get.type(card, "trick") !== "trick") {
+					return false;
+				}
+				return (
+					["tao", "jiu", "wuzhong", "tiesuo", "taoyuan", "wugu", "huogong"].includes(card.name) ||
+					lib.filter.targetEnabled2(card, player, player)
+				);
+			},
+			check(card) {
+				// 优先给桃、无中生有、酒挂“恩”带队友起飞
+				if (card.name === "wuzhong") {
+					return 10;
+				}
+				if (card.name === "tao") {
+					return 9;
+				}
+				if (card.name === "jiu") {
+					return 7;
+				}
+				return 5;
+			},
+			discard: false,
+			lose: false,
+			delay: false,
+			async content(event, trigger, player) {
+				const cards: Card[] = event.cards ?? [];
+				if (!cards.length) {
+					return;
+				}
+				player.addGaintag(cards, "diy_wwqm_en_card");
+				for (const c of cards) {
+					c.storage = c.storage || {};
+					c.storage._diyEnOwner = player;
+				}
+				game.log(player, "将", cards, "标记为了“恩”");
+			},
+			group: ["diy_wwqm_baoen_extra", "diy_wwqm_baoen_cleanup"],
+			subSkill: {
+				extra: {
+					audio: "enyuan",
+					trigger: {
+						player: "useCard2",
+					},
+					filter(event, player) {
+						const cards: Card[] = Array.isArray(event.cards) ? event.cards : [];
+						const hasEn = cards.some(c => c && (c.hasGaintag?.("diy_wwqm_en_card") || c.storage?._diyEnOwner === player));
+						if (!hasEn) {
+							return false;
+						}
+						return game.hasPlayer(t => t !== player && t.isIn() && !event.targets.includes(t));
+					},
+					async cost(event, trigger, player) {
+						const card = trigger.card;
+						const isGood = ["tao", "jiu", "wuzhong", "taoyuan", "wugu"].includes(card.name);
+						const res =
+							(await player
+								.chooseTarget({
+									prompt: `报恩：可为带“恩”的【${get.translation(card.name)}】额外指定一名其他角色为目标`,
+									filterTarget(c, p, target) {
+										return target !== p && target.isIn() && !trigger.targets.includes(target);
+									},
+									ai(target) {
+										const att = get.attitude(player, target);
+										if (isGood) {
+											if (att <= 0) {
+												return 0;
+											}
+											if (card.name === "tao" && !target.isDamaged()) {
+												return 0;
+											}
+											return att * (card.name === "tao" && target.hp <= 2 ? 3 : 2);
+										}
+										return get.effect(target, card, player, player);
+									},
+								})
+								.forResult()) ?? {};
+						event.result = {
+							bool: Boolean(res.bool && res.targets?.length),
+							targets: res.targets?.slice() ?? [],
+						};
+					},
+					async content(event, trigger, player) {
+						const target: Player | undefined = event.targets?.[0];
+						if (target && target.isIn()) {
+							trigger.targets.add(target);
+							player.line(target, "green");
+							game.log(player, "发动【报恩】，为", trigger.card, "额外指定了", target);
+						}
+					},
+				},
+				cleanup: {
+					trigger: {
+						player: ["loseAfter", "useCardAfter"],
+					},
+					forced: true,
+					silent: true,
+					async content(event, trigger, player) {
+						const hs = player.getCards("h");
+						const cards: Card[] = Array.isArray(trigger.cards) ? trigger.cards : [];
+						for (const c of cards) {
+							if (c?.storage?._diyEnOwner === player && !hs.includes(c)) {
+								// useCard 过程中保留到 useCardAfter 再清理，防止 useCard2 漏判
+								if (event.triggername === "useCardAfter" || trigger.getParent?.()?.name !== "useCard") {
+									delete c.storage._diyEnOwner;
+								}
+							}
+						}
+					},
+				},
+			},
+			ai: {
+				order: 9.2,
+				result: {
+					player(player) {
+						return player.hasCard(
+							c => !c.hasGaintag("diy_wwqm_en_card") && ["wuzhong", "tao", "jiu"].includes(c.name),
+							"h"
+						)
+							? 2
+							: 0;
+					},
+				},
+				threaten: 1.9,
+			},
+		},
+		diy_wwqm_jiyuan: {
+			audio: "xuanhuo",
+			group: ["diy_wwqm_jiyuan_hurt", "diy_wwqm_jiyuan_sha"],
+			subSkill: {
+				hurt: {
+					audio: "enyuan",
+					trigger: {
+						player: "damageEnd",
+					},
+					getIndex(event) {
+						return Math.max(1, event.num || 1);
+					},
+					forced: true,
+					filter(event, player) {
+						return Boolean(event.source && event.source !== player && event.source.isIn());
+					},
+					async content(event, trigger, player) {
+						const src: Player = trigger.source;
+						if (!src.isIn() || !player.isIn()) {
+							return;
+						}
+						src.addMark("diy_wwqm_yuan", 1);
+						if (src.countCards("he") === 0) {
+							await src.loseHp(1);
+							return;
+						}
+						const giveRes =
+							(await src
+								.chooseCard({
+									prompt: `记怨：交给${get.translation(player)}一张牌（非红桃则其摸1张牌），否则你失去1点体力`,
+									position: "he",
+									selectCard: 1,
+									ai(card) {
+										if (src.hp <= 1) {
+											return get.suit(card) === "heart" ? 12 - get.value(card, src) : 9 - get.value(card, src);
+										}
+										if (get.suit(card) === "heart") {
+											return 8 - get.value(card, src);
+										}
+										return 6 - get.value(card, src);
+									},
+								})
+								.forResult()) ?? {};
+						if (giveRes.bool && giveRes.cards?.length && src.isIn() && player.isIn()) {
+							const given = giveRes.cards[0];
+							const isHeart = get.suit(given) === "heart";
+							await src.give(giveRes.cards, player, false);
+							if (!isHeart && player.isIn()) {
+								await player.draw(1);
+							}
+						} else if (src.isIn()) {
+							await src.loseHp(1);
+						}
+					},
+				},
+				sha: {
+					audio: "xuanhuo",
+					trigger: {
+						player: "useCard",
+					},
+					filter(event, player) {
+						return (
+							event.card?.name === "sha" &&
+							Array.isArray(event.targets) &&
+							event.targets.some((t: Player) => t.hasMark("diy_wwqm_yuan"))
+						);
+					},
+					async cost(event, trigger, player) {
+						const yuanTargets = (trigger.targets as Player[]).filter(t => t.hasMark("diy_wwqm_yuan"));
+						if (yuanTargets.length === 1) {
+							const { bool } =
+								(await player
+									.chooseBool(`记怨：是否移去${get.translation(yuanTargets[0])}的1枚“怨”，摸一张牌且此【杀】不计入次数限制？`)
+									.set("ai", () => true)
+									.forResult()) ?? {};
+							event.result = { bool: Boolean(bool), targets: bool ? [yuanTargets[0]] : [] };
+							return;
+						}
+						const res =
+							(await player
+								.chooseTarget({
+									prompt: "记怨：可选择一名拥有“怨”的目标，移去其1枚“怨”、摸一张牌且此【杀】不计次数",
+									filterTarget(c, p, target) {
+										return yuanTargets.includes(target);
+									},
+									ai(target) {
+										return -get.attitude(player, target) + 5;
+									},
+								})
+								.forResult()) ?? {};
+						event.result = {
+							bool: Boolean(res.bool && res.targets?.length),
+							targets: res.targets?.slice() ?? [],
+						};
+					},
+					async content(event, trigger, player) {
+						const target: Player | undefined = event.targets?.[0];
+						if (!target || !target.hasMark("diy_wwqm_yuan")) {
+							return;
+						}
+						target.removeMark("diy_wwqm_yuan", 1);
+						if (trigger.addCount !== false) {
+							trigger.addCount = false;
+							const stat = player.getStat();
+							if (stat?.card?.sha && stat.card.sha > 0) {
+								stat.card.sha--;
+							}
+						}
+						if (player.isIn()) {
+							await player.draw(1);
+						}
+					},
+				},
+			},
+			ai: {
+				threaten: 1.8,
+			},
+		},
 	},
 	translate: {
 		diy_wwqm_liru: "李儒",
 		diy_wwqm_jiaxu: "贾诩",
+		diy_wwqm_fazheng: "法正",
+		diy_wwqm_yuan: "怨",
+		diy_wwqm_dingjun: "定军",
+		diy_wwqm_dingjun_max: "定军",
+		diy_wwqm_dingjun_hit: "定军",
+		diy_wwqm_dingjun_jieshu: "定军",
+		diy_wwqm_dingjun_info:
+			"准备阶段，你可以先弃置（全区域）或重铸（仅手牌）任意张牌，然后将你全部区域总牌数调整至5：若因此摸牌，本回合手牌上限+2；若牌数不变，本回合你使用的牌不可被响应；若因此弃牌，本回合结束阶段可再发动一次【定军】。",
+		diy_wwqm_baoen: "报恩",
+		diy_wwqm_baoen_extra: "报恩",
+		diy_wwqm_baoen_cleanup: "报恩",
+		diy_wwqm_baoen_info:
+			"出牌阶段，你可以将任意张可指定自己为目标的基本牌或锦囊牌手牌标记为“恩”（持续至离开手牌）；当你使用带“恩”标记的牌时，可以额外指定一名其他角色为目标。",
+		diy_wwqm_jiyuan: "记怨",
+		diy_wwqm_jiyuan_hurt: "记怨",
+		diy_wwqm_jiyuan_sha: "记怨",
+		diy_wwqm_jiyuan_info:
+			"当你每受到1点伤害后，伤害来源获得1枚“怨”并须选择一项：1.交给你一张牌（若不为♥则你摸一张牌）；2.失去1点体力。当你对有“怨”的角色使用【杀】时，你可以移去其1枚“怨”，摸一张牌且此【杀】不计入出牌阶段使用次数限制。",
 		diy_wwqm_weimu: "帷幕",
 		diy_wwqm_weimu_collect: "帷幕",
 		diy_wwqm_weimu_cancel: "帷幕",

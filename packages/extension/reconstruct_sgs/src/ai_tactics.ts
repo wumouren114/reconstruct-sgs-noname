@@ -27,6 +27,11 @@ export const DIY_GENERAL_ROLES: Record<string, GeneralRoleProfile> = {
 	diy_xjyh_zhanghua: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_xjyh_zhanghua ?? 1.2, tags: ["draw"] },
 	diy_dwhs_zhugeke: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_dwhs_zhugeke ?? 0.8, tags: ["fragile", "wu"] },
 	diy_wzlj_zhangliao: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_wzlj_zhangliao ?? 1.2, tags: ["wei"] },
+	diy_xmfw_huangyueying: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_xmfw_huangyueying ?? 1.2, tags: ["draw", "fragile"] },
+	diy_xjyh_simazhao: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_xjyh_simazhao ?? 1.2, tags: ["draw", "jin"] },
+	diy_jbhc_sunshangxiang: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_jbhc_sunshangxiang ?? 1.1, tags: ["draw", "wu"] },
+	diy_wzlj_yuejin: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_wzlj_yuejin ?? 1.2, tags: ["draw", "wei"] },
+	diy_nmrq_zhurong: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_nmrq_zhurong ?? 1.1, tags: ["nanman", "shu"] },
 
 	// bruiser（前排战士，5 人）
 	diy_whxh_zhaoyun: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_whxh_zhaoyun ?? 0.8, tags: ["sustain", "shu"] },
@@ -36,6 +41,10 @@ export const DIY_GENERAL_ROLES: Record<string, GeneralRoleProfile> = {
 	diy_cwwz_zhonghui: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_cwwz_zhonghui ?? 1.2, tags: ["sustain", "wei"] },
 	diy_jhbf_mouweiyan: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_jhbf_mouweiyan ?? 1.1, tags: ["sustain", "shu"] },
 	diy_whxh_guanyu: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_whxh_guanyu ?? 1.2, tags: ["protect", "shu"] },
+	diy_wzlj_yujin: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_wzlj_yujin ?? 1.0, tags: ["protect", "tank", "wei"] },
+	diy_wzlj_xuhuang: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_wzlj_xuhuang ?? 1.1, tags: ["sustain", "wei"] },
+	diy_nmrq_wutugu: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_nmrq_wutugu ?? 1.0, tags: ["tank", "nanman"] },
+	diy_nmrq_menghuo: { role: "bruiser", dizhuWeight: AI_DIZHU_WEIGHTS.diy_nmrq_menghuo ?? 1.2, tags: ["sustain", "nanman", "shu"] },
 
 	// control（谋略运营，14 人）
 	diy_cwwz_xunxu: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_cwwz_xunxu ?? 1.2, tags: ["draw", "wei"] },
@@ -54,6 +63,19 @@ export const DIY_GENERAL_ROLES: Record<string, GeneralRoleProfile> = {
 	diy_xmfw_zuoci: { role: "control", dizhuWeight: 0, tags: ["fragile"] },
 	diy_wwqm_jiaxu: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_wwqm_jiaxu ?? 0.9, tags: ["control"] },
 	diy_xjyh_yanghu: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_xjyh_yanghu ?? 1.0, tags: ["draw", "jin"] },
+	diy_xjyh_wangyuanji: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_xjyh_wangyuanji ?? 0.9, tags: ["draw", "protect", "jin"] },
+	diy_cwwz_zhenji: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_cwwz_zhenji ?? 1.2, tags: ["draw", "wei"] },
+	diy_cbfj_lusu: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_cbfj_lusu ?? 0.9, tags: ["draw", "protect", "wu"] },
+	diy_swyl_shenmaliang: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_swyl_shenmaliang ?? 1.2, tags: ["draw", "shen"] },
+	diy_xjyh_simayi: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_xjyh_simayi ?? 1.2, tags: ["draw", "jin"] },
+	diy_nmrq_huaman: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_nmrq_huaman ?? 0.9, tags: ["draw", "protect", "nanman", "shu"] },
+	diy_swyl_modiaochan: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_swyl_modiaochan ?? 1.1, tags: ["control", "fragile", "mo"] },
+	diy_qgjs_daqiao: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_qgjs_daqiao ?? 1.0, tags: ["draw", "control", "wu"] },
+	diy_qgjs_xiaoqiao: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_qgjs_xiaoqiao ?? 1.0, tags: ["draw", "wu"] },
+	diy_qgjs_caiwenji: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_qgjs_caiwenji ?? 0.9, tags: ["draw", "sustain"] },
+	diy_qxgj_yuanshao: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_qxgj_yuanshao ?? 1.2, tags: ["draw", "qun"] },
+	diy_qxgj_liuyan: { role: "burst", dizhuWeight: AI_DIZHU_WEIGHTS.diy_qxgj_liuyan ?? 1.2, tags: ["draw", "qun"] },
+	diy_wwqm_fazheng: { role: "control", dizhuWeight: AI_DIZHU_WEIGHTS.diy_wwqm_fazheng ?? 1.1, tags: ["draw", "protect", "shu"] },
 
 	// combo（强联动核，2 人）
 	diy_swyl_shen_zhangjiao: { role: "combo", dizhuWeight: 0, tags: ["combo"] },
@@ -109,12 +131,49 @@ export function scorePairSynergy(idA: string, idB: string): number {
 	) {
 		score += 10;
 	}
-	// 保核（孙坚/荀彧/刘备/李密）搭配输出核
+	// 保核（孙坚/荀彧/刘备/李密/王元姬）搭配输出核
 	if (
 		(a.tags.includes("protect") && (b.role === "burst" || b.role === "control")) ||
 		(b.tags.includes("protect") && (a.role === "burst" || a.role === "control"))
 	) {
 		score += 8;
+	}
+	// 王元姬/司马昭与晋势力及补牌手牌联动核心额外配合加权
+	if (
+		(idA === "diy_xjyh_wangyuanji" && (b.tags.includes("jin") || b.tags.includes("draw"))) ||
+		(idB === "diy_xjyh_wangyuanji" && (a.tags.includes("jin") || a.tags.includes("draw")))
+	) {
+		score += 6;
+	}
+	if (
+		(idA === "diy_xjyh_simazhao" && (b.tags.includes("jin") || idB === "diy_cwwz_xunxu")) ||
+		(idB === "diy_xjyh_simazhao" && (a.tags.includes("jin") || idA === "diy_cwwz_xunxu"))
+	) {
+		score += 7;
+	}
+	// 晋·司马懿与《西晋英华》晋势力武将（司马昭/王元姬/羊祜/张华/李密）控顶控底高协同
+	if (
+		(idA === "diy_xjyh_simayi" && (b.tags.includes("jin") || idB === "diy_xjyh_limi" || idB === "diy_xjyh_zhanghua")) ||
+		(idB === "diy_xjyh_simayi" && (a.tags.includes("jin") || idA === "diy_xjyh_limi" || idA === "diy_xjyh_zhanghua"))
+	) {
+		score += 8;
+	}
+	// 孙尚香搭配补血/装备/给牌队友（刘备/于禁/王元姬/荀彧）额外加权
+	if (
+		(idA === "diy_jbhc_sunshangxiang" && (b.tags.includes("protect") || idB === "diy_wzlj_yujin")) ||
+		(idB === "diy_jbhc_sunshangxiang" && (a.tags.includes("protect") || idA === "diy_wzlj_yujin"))
+	) {
+		score += 6;
+	}
+	// 南蛮入侵体系联动：孟获+祝融、花鬘+祝融/孟获/输出核高协同
+	if (a.tags.includes("nanman") && b.tags.includes("nanman")) {
+		score += 10;
+	}
+	if (
+		(idA === "diy_nmrq_huaman" && b.role === "burst") ||
+		(idB === "diy_nmrq_huaman" && a.role === "burst")
+	) {
+		score += 7;
 	}
 	return score;
 }
@@ -173,6 +232,11 @@ export function installZeroTokenTactics(): void {
 			}
 			if (target.name === "diy_cbfj_mou_huanggai" && (target.storage?.diy_cbfj_zhaxiang ?? 2) >= 3) {
 				base += 0.35;
+			}
+			if (target.name === "diy_xmfw_huangyueying") {
+				// 黄月英为高成长锦囊核，机巧叠到 3~5 后滚雪球极强，优先压低血线
+				const jq = target.getExpansions?.("diy_jiqiao")?.length ?? 0;
+				base += 0.35 + Math.min(5, jq) * 0.14;
 			}
 			if (
 				target.name === "diy_whxh_zhangfei" &&

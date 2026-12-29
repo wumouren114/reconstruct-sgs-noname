@@ -22,15 +22,23 @@ export const jbhcPack: PackBundle = {
 		diy_jbhc_sunjian: {
 			sex: "male",
 			group: "wu",
-			hp: 5,
+			hp: 4,
 			skills: ["diy_zhenhun", "diy_wulie"],
 			img: "extension/reconstruct_sgs/image/character/diy_jbhc_sunjian.webp",
+		},
+		diy_jbhc_sunshangxiang: {
+			sex: "female",
+			group: "wu",
+			hp: 4,
+			skills: ["diy_zhenlie", "diy_saran"],
+			img: "extension/reconstruct_sgs/image/character/diy_jbhc_sunshangxiang.webp",
 		},
 	},
 	characterTitle: {
 		diy_jbhc_mou_xusheng: "百里疑城",
 		diy_jbhc_taishici: "笃烈之士",
 		diy_jbhc_sunjian: "江东猛虎",
+		diy_jbhc_sunshangxiang: "枭姬飒然",
 	},
 	skill: {
 		diy_jbhc_xiebei: {
@@ -87,12 +95,11 @@ export const jbhcPack: PackBundle = {
 						return get.attitude(player, event.player) > 0;
 					},
 					logTarget: "player",
-					prompt2(event) {
-						return `发动一次【疑城】，然后可交给${get.translation(event.player)}任意张牌并复原你的武将牌`;
+					prompt2() {
+						return "发动一次【疑城】并复原你的武将牌";
 					},
 					async content(event, trigger, player) {
-						const ally = trigger.player;
-						await player.draw(4);
+						await player.draw(2);
 						const nonEquips = player.getCards("he", c => get.type(c) !== "equip");
 						if (nonEquips.length) {
 							const { bool, cards } = (await player
@@ -119,24 +126,6 @@ export const jbhcPack: PackBundle = {
 									gaintag: ["diy_jbhc_yicheng"],
 									toUnderneath: true,
 								});
-							}
-						}
-						if (ally.isIn() && player.hasCards("he")) {
-							const { bool, cards } = (await player
-								.chooseCard({
-									prompt: `偕备：你可以交给${get.translation(ally)}任意张牌`,
-									position: "he",
-									selectCard: [1, Infinity],
-									ai(card) {
-										if (get.attitude(player, ally) <= 0) {
-											return 0;
-										}
-										return player.countCards("h") > 3 ? 6 - get.value(card) : 0;
-									},
-								})
-								.forResult()) ?? {};
-							if (bool && cards?.length) {
-								await player.give(cards, ally);
 							}
 						}
 						if (player.isTurnedOver()) {
@@ -178,7 +167,13 @@ export const jbhcPack: PackBundle = {
 					player.loseToDiscardpile({ cards });
 				}
 			},
-			group: ["diy_jbhc_yicheng_store", "diy_jbhc_yicheng_match", "diy_jbhc_yicheng_punish", "diy_jbhc_yicheng_clear"],
+			group: [
+				"diy_jbhc_yicheng_store",
+				"diy_jbhc_yicheng_track",
+				"diy_jbhc_yicheng_match",
+				"diy_jbhc_yicheng_punish",
+				"diy_jbhc_yicheng_clear",
+			],
 			subSkill: {
 				store: {
 					audio: "repojun",
@@ -189,9 +184,9 @@ export const jbhcPack: PackBundle = {
 					check() {
 						return true;
 					},
-					prompt2: "摸四张牌，然后将任意张非装备牌暗置于武将牌前",
+					prompt2: "摸两张牌，然后将任意张非装备牌暗置于武将牌前",
 					async content(event, trigger, player) {
-						await player.draw(4);
+						await player.draw(2);
 						const nonEquips = player.getCards("he", c => get.type(c) !== "equip");
 						if (nonEquips.length) {
 							const { bool, cards } = (await player
@@ -220,6 +215,22 @@ export const jbhcPack: PackBundle = {
 								});
 							}
 						}
+					},
+				},
+				track: {
+					trigger: {
+						global: "useCardToPlayered",
+					},
+					silent: true,
+					filter(event, player) {
+						if (event.player === player || !event.player.isIn()) {
+							return false;
+						}
+						const ally: Player | undefined = player.storage.diy_jbhc_xiebei;
+						return event.target === player || event.target === ally;
+					},
+					async content(event, trigger) {
+						trigger.player.storage.diy_jbhc_yicheng_targeted = true;
 					},
 				},
 				match: {
@@ -257,7 +268,7 @@ export const jbhcPack: PackBundle = {
 						if (event.player === player || !event.player.isIn()) {
 							return false;
 						}
-						if (event.player.storage.diy_jbhc_yicheng_hit) {
+						if (!event.player.storage.diy_jbhc_yicheng_targeted || event.player.storage.diy_jbhc_yicheng_hit) {
 							return false;
 						}
 						return player.canUse({ name: "sha", isCard: true }, event.player, false);
@@ -295,6 +306,7 @@ export const jbhcPack: PackBundle = {
 					silent: true,
 					async content(event, trigger) {
 						delete trigger.player.storage.diy_jbhc_yicheng_hit;
+						delete trigger.player.storage.diy_jbhc_yicheng_targeted;
 					},
 				},
 			},
@@ -792,11 +804,233 @@ export const jbhcPack: PackBundle = {
 				trigger.directHit.addArray(game.filterPlayer());
 			},
 		},
+
+		// ================= 孙尚香 =================
+		diy_zhenlie: {
+			audio: "xiaoji",
+			locked: true,
+			forced: true,
+			trigger: {
+				target: "useCardToTargeted",
+			},
+			group: ["diy_zhenlie_clear"],
+			filter(event, player) {
+				const cardType = get.type(event.card, "trick");
+				if (!cardType) {
+					return false;
+				}
+				const used: string[] = Array.isArray(player.storage.diy_zhenlie_types) ? player.storage.diy_zhenlie_types : [];
+				if (used.includes(cardType)) {
+					return false;
+				}
+				const hasCards = player.countCards("he", c => get.type(c, "trick") === cardType) > 0;
+				const hasSlot = [1, 2, 3, 4, 5].some(i => !player.isDisabled(i));
+				return hasCards || hasSlot;
+			},
+			async content(event, trigger, player) {
+				const cardType = get.type(trigger.card, "trick");
+				if (!Array.isArray(player.storage.diy_zhenlie_types)) {
+					player.storage.diy_zhenlie_types = [];
+				}
+				player.storage.diy_zhenlie_types.add(cardType);
+
+				const recastCards = player.getCards("he", c => get.type(c, "trick") === cardType);
+				const availSlots = [1, 2, 3, 4, 5].filter(i => !player.isDisabled(i));
+				if (!recastCards.length && !availSlots.length) {
+					return;
+				}
+
+				const optRecast = `重铸所有${get.translation(cardType)}牌（${recastCards.length}张）`;
+				const optDisable = "废除一个装备栏";
+				const optBoth = "两项均执行（回复1点体力）";
+
+				let doRecast = false;
+				let doDisable = false;
+				if (recastCards.length > 0 && availSlots.length > 0) {
+					const hasCoreKeep = recastCards.some(
+						c => ((c.name === "tao" || c.name === "jiu") && player.hp <= 2) || c.name === "wuxie"
+					);
+					const avgVal = recastCards.reduce((s, c) => s + get.value(c, player), 0) / recastCards.length;
+					const res =
+						(await player
+							.chooseControl([optRecast, optDisable, optBoth])
+							.set("prompt", "贞烈：锁定技，请选择至少一项执行")
+							.set("ai", () => {
+								if (player.isDamaged()) {
+									return optBoth;
+								}
+								if (hasCoreKeep || avgVal >= 6.5) {
+									return optDisable;
+								}
+								return optRecast;
+							})
+							.forResult()) ?? {};
+					if (res.control === optBoth) {
+						doRecast = true;
+						doDisable = true;
+					} else if (res.control === optDisable) {
+						doDisable = true;
+					} else {
+						doRecast = true;
+					}
+				} else if (recastCards.length > 0) {
+					doRecast = true;
+				} else {
+					doDisable = true;
+				}
+
+				let recasted = false;
+				let disabled = false;
+				if (doRecast && player.isIn()) {
+					const curCards = player.getCards("he", c => get.type(c, "trick") === cardType);
+					if (curCards.length) {
+						await player.recast(curCards);
+						recasted = true;
+					}
+				}
+				if (doDisable && player.isIn()) {
+					const curSlots = [1, 2, 3, 4, 5].filter(i => !player.isDisabled(i));
+					if (curSlots.length) {
+						const slotControls = curSlots.map(i => `equip${i}`);
+						let chosen = slotControls[0];
+						if (slotControls.length > 1) {
+							const sRes =
+								(await player
+									.chooseControl(slotControls)
+									.set("prompt", "贞烈：选择废除一个装备栏")
+									.set("ai", () => {
+										// 若血量健康且想触发【飒然】卖血摸3，优先废除有装备的栏位；否则优先废除空闲防御马/宝物栏
+										if (player.hp >= 2) {
+											const equipped = slotControls.find(s => player.getEquips(s).length > 0);
+											if (equipped) {
+												return equipped;
+											}
+										}
+										const emptyOrder = ["equip5", "equip3", "equip4", "equip1", "equip2"];
+										for (const s of emptyOrder) {
+											if (slotControls.includes(s) && player.getEquips(s).length === 0) {
+												return s;
+											}
+										}
+										return slotControls[0];
+									})
+									.forResult()) ?? {};
+							if (sRes.control && slotControls.includes(sRes.control)) {
+								chosen = sRes.control;
+							}
+						}
+						await player.disableEquip(Number(chosen.replace("equip", "")));
+						disabled = true;
+					}
+				}
+				if (recasted && disabled && player.isIn() && player.isDamaged()) {
+					await player.recover(1);
+				}
+			},
+			subSkill: {
+				clear: {
+					trigger: {
+						global: "phaseEnd",
+					},
+					silent: true,
+					async content(event, trigger, player) {
+						player.storage.diy_zhenlie_types = [];
+					},
+				},
+			},
+			ai: {
+				threaten: 1.9,
+			},
+		},
+		diy_saran: {
+			audio: "xiaoji",
+			group: ["diy_saran_damage", "diy_saran_equip"],
+			subSkill: {
+				damage: {
+					audio: "diy_saran",
+					trigger: {
+						source: "damageSource",
+						player: "damageEnd",
+					},
+					filter(event, player) {
+						return [1, 2, 3, 4, 5].some(i => player.isDisabled(i));
+					},
+					check() {
+						return true;
+					},
+					prompt2: "飒然：你可以恢复一个已废除的装备栏",
+					async content(event, trigger, player) {
+						const disabledSlots = [1, 2, 3, 4, 5].filter(i => player.isDisabled(i));
+						if (!disabledSlots.length) {
+							return;
+						}
+						const controls = disabledSlots.map(i => `equip${i}`);
+						let chosen = controls[0];
+						if (controls.length > 1) {
+							const res =
+								(await player
+									.chooseControl(controls)
+									.set("prompt", "飒然：选择恢复一个已废除的装备栏")
+									.set("ai", () => {
+										const order = ["equip1", "equip2", "equip4", "equip3", "equip5"];
+										for (const s of order) {
+											if (controls.includes(s)) {
+												return s;
+											}
+										}
+										return controls[0];
+									})
+									.forResult()) ?? {};
+							if (res.control && controls.includes(res.control)) {
+								chosen = res.control;
+							}
+						}
+						await player.enableEquip(Number(chosen.replace("equip", "")));
+					},
+				},
+				equip: {
+					audio: "diy_saran",
+					trigger: {
+						player: "loseAfter",
+						global: ["equipAfter", "gainAfter", "addJudgeAfter", "loseAsyncAfter", "addToExpansionAfter"],
+					},
+					filter(event, player) {
+						// 仅当装备牌离开装备区时触发（兼容移动木牛流马/顺手/过拆/替换/废除装备栏等全部离区路径）
+						return (event.getl?.(player)?.es?.length ?? 0) > 0;
+					},
+					check(event, player) {
+						// 1 血且无桃酒时严禁自杀发动；>= 2 血或有自救牌时积极发动卖血摸 3
+						if (player.hp <= 1 && !player.hasCards("h", c => c.name === "tao" || c.name === "jiu")) {
+							return false;
+						}
+						return true;
+					},
+					prompt2: "飒然：装备区里的牌离开装备区，你可以失去1点体力并摸三张牌",
+					async content(event, trigger, player) {
+						await player.loseHp(1);
+						if (player.isIn()) {
+							await player.draw(3);
+						}
+					},
+				},
+			},
+			ai: {
+				threaten: 1.9,
+			},
+		},
 	},
 	translate: {
 		diy_jbhc_mou_xusheng: "谋徐盛",
 		diy_jbhc_taishici: "太史慈",
 		diy_jbhc_sunjian: "孙坚",
+		diy_jbhc_sunshangxiang: "孙尚香",
+		diy_zhenlie: "贞烈",
+		diy_zhenlie_info:
+			"锁定技，每回合当你首次成为每种类型牌的目标时，你选择至少一项：1.重铸你区域内所有该类型的牌（手牌与装备区）；2.废除一个装备栏。若两项均执行，你回复1点体力。",
+		diy_saran: "飒然",
+		diy_saran_damage: "飒然",
+		diy_saran_equip: "飒然",
+		diy_saran_info: "当你造成或受到伤害后，你可以恢复一个装备栏；当装备牌离开你的装备区后，你可以失去1点体力并摸三张牌。",
 		diy_zhenhun: "镇魂",
 		diy_zhenhun_round: "镇魂",
 		diy_zhenhun_redirect: "镇魂",
@@ -815,9 +1049,9 @@ export const jbhcPack: PackBundle = {
 		diy_jbhc_hanzhan_info: "你的【杀】点数视为K；你拼点时，你可以选择对方手牌区或装备区里的一张牌作为其拼点牌。",
 		diy_jbhc_xiebei: "偕备",
 		diy_jbhc_xiebei_info:
-			"游戏开始时，你可以选择一名其他角色。每回合限一次，当其进入弃牌阶段开始时，你可以发动一次【疑城】，交给其任意张牌，并复原你的武将牌。每轮结束时，若你正面朝上，弃置你武将牌前的所有牌。",
+			"游戏开始时，你可以选择一名其他角色。每回合限一次，当其进入弃牌阶段开始时，你可以发动一次【疑城】并复原你的武将牌。每轮结束时，若你正面朝上，弃置你武将牌前的所有牌。",
 		diy_jbhc_yicheng: "疑城",
 		diy_jbhc_yicheng_info:
-			"每轮开始或你的弃牌阶段开始时，你可以摸四张牌，然后将任意张非装备牌暗置于你的武将牌前。其他角色使用牌指定你或【偕备】角色为目标时，若你武将牌上有同名牌，你移去一张同名牌并摸两张牌；若该其他角色本回合结束时未使用你武将牌上有的同名牌指定你或【偕备】角色，你可以翻面并视为对其使用一张【杀】，且此【杀】结算期间你视为拥有界徐盛版【破军】。",
+			"每轮开始或你的弃牌阶段开始时，你可以摸两张牌，然后将任意张非装备牌暗置于你的武将牌前。其他角色使用牌指定你或【偕备】角色为目标时，若你武将牌上有同名牌，你移去一张同名牌并摸两张牌；若该其他角色本回合对你或【偕备】角色使用过牌但未使用你武将牌上有的同名牌，本回合结束时你可以翻面并视为对其使用一张【杀】，且此【杀】结算期间你视为拥有界徐盛版【破军】。",
 	},
 };

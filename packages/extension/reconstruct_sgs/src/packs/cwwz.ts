@@ -1324,8 +1324,11 @@ export const cwwzPack: PackBundle = {
 									}
 									const x = target.maxHp;
 									const curH = target.countCards("h");
-									// 优先给高体力上限且手牌缺口大的队友（或残牌的自己）
-									return att * (x * 1.5 + Math.max(0, x - curH));
+									// 核心修正：按真实净补牌量（maxHp - curH）排序，绝不给满手牌队友做无效补牌而忽略缺牌的自己
+									const netGain = Math.max(0, x - curH);
+									const filterBonus = Math.min(x, curH) * 0.22;
+									const selfBonus = target === player ? (player.hp <= 2 ? 2.0 : 0.9) : 0;
+									return att * (netGain * 2.5 + filterBonus + selfBonus);
 								},
 							})
 							.forResult();

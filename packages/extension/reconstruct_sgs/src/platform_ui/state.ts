@@ -44,7 +44,9 @@ export interface DiyGeneralInfo {
 	packKey: string;
 	packName: string;
 	portraitUrl: string;
+	altPortraits: Array<{ label: string; url: string }>;
 	skillDetails: Array<{ id: string; name: string; desc: string }>;
+	extraMechanisms: Array<{ title: string; desc: string }>;
 }
 
 export interface DiyPackSummary {
@@ -110,6 +112,7 @@ export const GROUP_META: Record<string, { label: string; color: string; border: 
 	qun: { label: "群", color: "#f5ebd3", border: "#8f7a4a", bg: "linear-gradient(145deg,#736136,#4a3d20)" },
 	jin: { label: "晋", color: "#efe0ff", border: "#7a4fa3", bg: "linear-gradient(145deg,#5e3985,#3a2157)" },
 	shen: { label: "神", color: "#fff1c7", border: "#c79a36", bg: "linear-gradient(145deg,#9c721b,#5e420b)" },
+	mo: { label: "魔", color: "#f7d98b", border: "#d4a648", bg: "linear-gradient(145deg,#6e0f17,#220408)" },
 };
 
 let registeredPacks: PackBundle[] = [];
@@ -153,6 +156,119 @@ function parseHp(raw: any): { hp: number; maxHp: number; hpText: string } {
 	return { hp: n, maxHp: n, hpText: String(n) };
 }
 
+const MULTI_PORTRAIT_MAP: Record<string, Array<{ label: string; url: string }>> = {
+	diy_dwhs_mou_lukang: [
+		{ label: "常态 · 谦守西陵", url: "extension/reconstruct_sgs/image/character/diy_dwhs_mou_lukang.webp" },
+		{ label: "势举形态", url: "extension/reconstruct_sgs/image/character/diy_dwhs_mou_lukang_shiju.webp" },
+	],
+	diy_jbhc_taishici: [
+		{ label: "双戟常态", url: "extension/reconstruct_sgs/image/character/diy_jbhc_taishici.webp" },
+		{ label: "挽弓形态", url: "extension/reconstruct_sgs/image/character/diy_jbhc_taishici_bow.webp" },
+	],
+	diy_swyl_shen_xuyou: [
+		{ label: "阳 · 破晓", url: "extension/reconstruct_sgs/image/character/diy_swyl_shen_xuyou_yang.webp" },
+		{ label: "阴 · 黄昏", url: "extension/reconstruct_sgs/image/character/diy_swyl_shen_xuyou_yin.webp" },
+	],
+	diy_wzlj_zhangliao: [
+		{ label: "步战常态", url: "extension/reconstruct_sgs/image/character/diy_wzlj_zhangliao.webp" },
+		{ label: "逍遥策马", url: "extension/reconstruct_sgs/image/character/diy_wzlj_zhangliao_mounted.webp" },
+	],
+	diy_xjyh_limi: [
+		{ label: "常态 · 陈情", url: "extension/reconstruct_sgs/image/character/diy_xjyh_limi.webp" },
+		{ label: "觉醒 · 尽节", url: "extension/reconstruct_sgs/image/character/diy_xjyh_limi_awakened.webp" },
+	],
+};
+
+const LINKED_CARD_MECHANISM = {
+	title: "全局机制 · 「连」牌联动",
+	desc: "场上所有带「连」标记的牌共享同一全局连接池：①任一连接牌进入弃牌堆时，场上所有角色区域及移出区内的其余连接牌一并进入弃牌堆并清除「连」标记；②一名角色获得他将的连接牌时，场上其余所有连接牌一并被该角色获得；③连接牌置入陆逊/张飞/贾诩等直接收回型武将牌前时，其余连接牌一并移入并保留「连」标记；置入钟会(权)/谋徐盛(疑城)/孙权(业)/黄忠(矢)/李密(敕)/马谡(兵)/黄月英(机巧)武将牌前时，其余连接牌一并移出游戏挂「连(移出)」（不计作其专属标记牌），待任一连接牌入弃牌堆或该武将阵亡时再一并进入弃牌堆并清标。",
+};
+
+const EXTRA_MECHANISM_MAP: Record<string, Array<{ title: string; desc: string }>> = {
+	diy_wwqm_liru: [LINKED_CARD_MECHANISM],
+	diy_dwhs_luxun: [LINKED_CARD_MECHANISM],
+	diy_swyl_shenmaliang: [
+		{
+			title: "定制锦囊 · 【泼墨】（无花色无点数）",
+			desc: "开局洗入牌堆 6 张，神马良持有时不计入手牌上限。任意角色出牌阶段可将其当本回合未以此法使用过的普通锦囊牌（不含南蛮/万箭/无懈）使用并记入【自书】；其他角色使用时实体【泼墨】归还给神马良。",
+		},
+		{
+			title: "定制宝物 · 【神笔】（♣K）",
+			desc: "神马良专属宝物牌，离开其装备区时立即销毁。摸牌阶段开始前可跳过摸牌改为获得 3 张【空白牌】；出牌阶段可将【空白牌】书写为本回合未以此法使用过的基本牌或普通锦囊牌使用。",
+		},
+		{
+			title: "定制基本 · 【空白牌】（无花色无点数）",
+			desc: "由【神笔】生成，供【神笔】在出牌阶段自由书写转化；一旦进入弃牌堆立即销毁移出游戏。",
+		},
+	],
+	diy_swyl_shen_zhangjiao: [
+		{
+			title: "定制延时锦囊 · 【閃電】（♠9）",
+			desc: "神张角幻化专属独立实体牌，神张角死亡前不可被弃置、获得、重铸、拆除或移出游戏。判定时持续翻牌直至翻出【闪】，随后触发【天罚】（至多获得 5 张判定牌或受到至少 1 点雷电伤害）并顺延传给下家。",
+		},
+	],
+	diy_xmfw_huangyueying: [
+		{
+			title: "专属区域 · 「机巧」",
+			desc: "合法时机将手牌锦囊置于武将牌上称为「机巧」并视为使用；出牌阶段可将装备牌当武将牌上已有的任意单目标锦囊牌使用（每回合每种牌名限一次）。",
+		},
+	],
+	diy_xjyh_wangyuanji: [
+		{
+			title: "专属标记 · 「俭」",
+			desc: "回合外获得的牌均贴上「俭」标记且不计入手牌上限；「俭」牌进入弃牌堆后，可交给一名其他角色并与其各重铸一张牌。",
+		},
+	],
+	diy_wzlj_yuejin: [
+		{
+			title: "专属交互 · 【先登】阶段排序",
+			desc: "回合开始时弹出可拖拽阶段排序面板，自由排列本回合判定、摸牌、出牌、弃牌四个阶段的执行顺序，按最终顺序依次结算。",
+		},
+	],
+	diy_xjyh_yanghu: [
+		{
+			title: "专属判定 · 【德政】与【轻裘】循环",
+			desc: "置入判定区的【德政】牌在判定时若与原牌同色，可无距离与次数限制视为使用原牌；异色则获得判定牌。配合【轻裘】区域达 3 调 1 与变 1 重铸其他两区形成循环。",
+		},
+	],
+	diy_nmrq_wutugu: [
+		{
+			title: "专属标记 · 「燃」与锁定【藤甲】",
+			desc: "锁定视为装备【藤甲】（免疫普通杀/南蛮/万箭，受火伤 +1）且废除防具栏；每受 1 点火伤叠 1 枚「燃」标记，摸牌阶段多摸等量张牌；【传火】每回合对同一目标限选项 1 一次，可先回传兀突骨一次防无限死循环。",
+		},
+	],
+	diy_nmrq_huaman: [
+		{
+			title: "专属标记 · 「战缘」与【薮影】座次竞争",
+			desc: "【战缘】标记的角色同时享受【蛮裔】免疫【南蛮入侵】保护；【薮影】弃牌收回南蛮时与祝融【蛮后】按距使用者座次由近及远结算，若被抢先拿走则不退弃牌。",
+		},
+	],
+	diy_swyl_modiaochan: [
+		{
+			title: "专属标记 · 「惑」与手牌「惑」",
+			desc: "【离间】交给其他角色的牌会附带「惑」标签，该角色获得「惑」标记（持续至魔貂蝉下回合开始自动清除，自然清除不触发失去体力）。带有「惑」标记的角色对魔貂蝉或另一名「惑」角色造成非离间决斗伤害后，魔貂蝉可令另一名「惑」角色视为对其使用【决斗】；「惑」角色出牌阶段开始时若仍持有「惑」牌，魔貂蝉可观看其手牌并强令其使用其中一张非「惑」牌；「惑」牌离开其区域时该角色失去 1 点体力；魔貂蝉成为其他角色伤害牌目标后，令一名「惑」角色将一张非「惑」牌交给魔貂蝉。",
+		},
+	],
+	diy_qgjs_caiwenji: [
+		{
+			title: "觉醒修改 · 【悲霜（改）】",
+			desc: "觉醒【书愤】触发后，【悲霜】改为仅限非装备牌指定你为目标时收入武将牌前（此时可正常装备装备牌），并移除其他角色计算与你距离 +1 的效果；同时觉醒获得的全部“霜”牌附带「书愤」标记，使用无次数限制。",
+		},
+	],
+	diy_wwqm_fazheng: [
+		{
+			title: "专属标记 · 「恩」牌与「怨」标记",
+			desc: "【报恩】可在出牌阶段将可指定自己的基本/锦囊手牌永久标为「恩」（直至离开手牌），使用时可额外指定一名其他角色为目标；【记怨】在受到每 1 点伤害后令伤害来源获得 1 枚「怨」并迫其交牌或失血，法正对有「怨」目标出【杀】时可移去 1 枚「怨」摸 1 牌且该【杀】不计次数。",
+		},
+	],
+	diy_qxgj_yuanshao: [
+		{
+			title: "核心机制 · 【纵势】目标数重写",
+			desc: "展示 X 张同花色手牌并选 1 张为模板，将其余所有该花色手牌合并转化视为使用该模板牌，目标数重写为至多 X 名（群体锦囊如【桃园结义】【五谷丰登】【南蛮入侵】【万箭齐发】亦可自由挑人，只选队友或只选敌方）。",
+		},
+	],
+};
+
 export function rebuildCatalog(): void {
 	const list: DiyGeneralInfo[] = [];
 	const summaries: DiyPackSummary[] = [];
@@ -173,7 +289,11 @@ export function rebuildCatalog(): void {
 				name: pack.translate[sid] || lib.translate?.[sid] || sid,
 				desc: pack.translate[`${sid}_info`] || lib.translate?.[`${sid}_info`] || "暂无技能描述",
 			}));
-			// 衍生技能也附带展示在详情里
+			// 衍生技能与专属机制统一聚合到 extraMechanisms 面板中展示
+			const extraMechanisms: Array<{ title: string; desc: string }> = [];
+			if (EXTRA_MECHANISM_MAP[id]) {
+				extraMechanisms.push(...EXTRA_MECHANISM_MAP[id]);
+			}
 			const derivations: string[] = [];
 			for (const sid of skills) {
 				const sk = pack.skill[sid];
@@ -187,9 +307,8 @@ export function rebuildCatalog(): void {
 				}
 			}
 			for (const did of derivations) {
-				skillDetails.push({
-					id: did,
-					name: `${pack.translate[did] || lib.translate?.[did] || did}（衍生）`,
+				extraMechanisms.push({
+					title: `衍生技 · 【${pack.translate[did] || lib.translate?.[did] || did}】`,
 					desc: pack.translate[`${did}_info`] || lib.translate?.[`${did}_info`] || "暂无技能描述",
 				});
 			}
@@ -198,6 +317,7 @@ export function rebuildCatalog(): void {
 			if (def.img && typeof def.img === "string") {
 				portraitUrl = def.img.replace(/^ext:/, "extension/");
 			}
+			const altPortraits = MULTI_PORTRAIT_MAP[id] ? MULTI_PORTRAIT_MAP[id].slice() : [{ label: "默认原画", url: portraitUrl }];
 
 			list.push({
 				id,
@@ -212,7 +332,9 @@ export function rebuildCatalog(): void {
 				packKey: pack.sortKey,
 				packName: pack.sortName,
 				portraitUrl,
+				altPortraits,
 				skillDetails,
+				extraMechanisms,
 			});
 		}
 	}

@@ -76,6 +76,7 @@ interface ChooseOverlayOptions {
 	mode: "pool10" | "pointpick";
 	poolIds: string[];
 	teammatePoolIds?: string[]; // 2v2 AI 队友将框
+	lordInfoHtml?: string; // 身份场主公已选公示卡
 	timeoutSec?: number;
 }
 
@@ -165,6 +166,7 @@ function showCustomChooseOverlay(opts: ChooseOverlayOptions): Promise<ChooseOver
 					<div id="diy-choose-cards" class="${gridClass}"></div>
 				</div>
 				<div class="diy-choose-side">
+					${opts.lordInfoHtml ? opts.lordInfoHtml : ""}
 					<div id="diy-choose-preview" class="diy-choose-preview"></div>
 					${
 						hasTeammate
@@ -577,27 +579,26 @@ export function installCustomChooseCharacterHooks(room: RoomConfig): void {
 					p.showIdentity();
 				}
 
-				const shuffled = shuffle(getAllDiyIds());
-				const myPool = shuffled.slice(0, 10);
-				const restPool = shuffled.slice(10);
+				const singleIds = getAllDiyIds().filter(id => id !== "diy_swyl_shen_zhangjiao");
 
 				const picked = await showCustomChooseOverlay({
-					title: "单挑 · 十选一选将",
+					title: "单挑 · 自由点将（已禁用神张角）",
 					seatSummary: game.me.identity === "zhu" ? "随机座次：先手" : "随机座次：后手",
-					mode: "pool10",
-					poolIds: myPool,
+					mode: "pointpick",
+					poolIds: singleIds,
 					timeoutSec: 30,
 				});
 
 				const myId = picked.myPick;
-				const enemyId = pickWeightedDizhu(restPool);
+				const enemyPool = singleIds.filter(id => id !== myId);
+				const enemyId = pickWeightedDizhu(enemyPool) || enemyPool[0];
 				game.me.init(myId);
 				game.me.next.init(enemyId);
 
 				for (const p of game.players) {
 					p.node.name.dataset.nature = get.groupnature(p.group);
 				}
-				_status.characterlist = getAllDiyIds().filter(id => id !== myId && id !== enemyId);
+				_status.characterlist = singleIds.filter(id => id !== myId && id !== enemyId);
 				setTimeout(() => ui.arena.classList.remove("choose-character"), 300);
 			});
 			return next;
@@ -616,6 +617,7 @@ export function installCustomChooseCharacterHooks(room: RoomConfig): void {
 				ui.arena.classList.add("choose-character");
 				tagAgentSeats(room);
 
+				// 1. 先抽身份并确认全场座次（以主公为 1 号位，顺时针编号 1~N）
 				const idList: string[] = shuffle(get.identityList(game.players.length));
 				for (let i = 0; i < game.players.length; i++) {
 					const p = game.players[i];
@@ -629,6 +631,14 @@ export function installCustomChooseCharacterHooks(room: RoomConfig): void {
 				}
 				game.me.setIdentity(game.me.identity);
 
+				const seatMap = new Map<Player, number>();
+				let cur: Player | undefined = game.zhu || game.players[0];
+				for (let s = 1; s <= game.players.length && cur && !seatMap.has(cur); s++) {
+					seatMap.set(cur, s);
+					cur = (cur as any).next;
+				}
+				const mySeatNum = seatMap.get(game.me) ?? 1;
+
 				const roleLabelMap: Record<string, string> = {
 					zhu: "主公（+1体力上限）",
 					zhong: "忠臣",
@@ -637,27 +647,72 @@ export function installCustomChooseCharacterHooks(room: RoomConfig): void {
 				};
 
 				const allIds = getAllDiyIds();
+				const used = new Set<string>();
+				let lordInfoHtml: string | undefined;
+
+				// 2. 主公先选将：身份局主公禁用神张角；若主公是 AI，则先选定主公将并向全员公示，再开始其余角色选将
+				const lordPool = allIds.filter(id => id !== "diy_swyl_shen_zhangjiao");
+				if (game.me !== game.zhu && game.zhu) {
+					const lordId = pickWeightedLord(lordPool);
+					if (lordId) {
+						game.zhu.init(lordId);
+						used.add(lordId);
+						const lordInfo = getDiyGeneralById(lordId);
+						if (lordInfo) {
+							const gm = GROUP_META[lordInfo.group] || GROUP_META.qun;
+							const skillNames = lordInfo.skillDetails.map(s => `【${escHtml(s.name)}】`).join(" ");
+							lordInfoHtml = `
+								<div class="diy-lord-banner">
+									<img src="${escHtml(lordInfo.portraitUrl)}" alt="${escHtml(lordInfo.name)}" />
+									<div style="display:flex;flex-direction:column;gap:4px;min-width:0;">
+										<div style="font-size:13px;color:#f2cf7e;font-weight:700;">1号位主公已选定</div>
+										<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+											<strong style="font-size:20px;color:#fff7e2;">${escHtml(lordInfo.name)}</strong>
+											<span style="padding:1px 8px;border-radius:10px;background:${gm.bg};color:${gm.color};font-size:12px;font-weight:700;">${gm.label} · ${escHtml(lordInfo.hpText)}+1血</span>
+										</div>
+										<div style="font-size:13px;color:#e6cfa4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${skillNames}</div>
+									</div>
+								</div>
+							`;
+						}
+					}
+				}
+
+				const lordGeneralName = game.zhu?.name ? getDiyGeneralById(game.zhu.name)?.name || get.translation(game.zhu.name) : "";
+				const seatSummary =
+					game.me === game.zhu
+						? `你的座次与身份：1号位 · ${roleLabelMap.zhu}（主公先选）`
+						: `你的座次与身份：${mySeatNum}号位 · ${roleLabelMap[game.me.identity] || game.me.identity}｜1号位主公：${lordGeneralName}`;
+
+				const availableIds =
+					game.me === game.zhu
+						? lordPool.filter(id => !used.has(id))
+						: allIds.filter(id => !used.has(id));
 				const picked = await showCustomChooseOverlay({
-					title: `身份场（${game.players.length}人军争）· 自由点将`,
-					seatSummary: `你的身份：${roleLabelMap[game.me.identity] || game.me.identity}`,
+					title:
+						game.me === game.zhu
+							? `身份场（${game.players.length}人军争）· 主公先选`
+							: `身份场（${game.players.length}人军争）· 自由点将`,
+					seatSummary,
 					mode: "pointpick",
-					poolIds: allIds,
+					poolIds: availableIds,
+					lordInfoHtml,
 					timeoutSec: 30,
 				});
 
 				const myId = picked.myPick;
 				game.me.init(myId);
+				used.add(myId);
 
-				const used = new Set<string>([myId]);
 				const remaining = () => allIds.filter(id => !used.has(id));
 
-				// AI 选将：主公优先抽取主公将（刘备/曹操/孙权）与高存活核
+				// 3. 其余 AI 按座次依次选将
 				for (const p of game.players) {
-					if (p === game.me) {
+					if (p === game.me || p === game.zhu) {
 						continue;
 					}
 					const pool = remaining();
-					const pickId = p.identity === "zhu" ? pickWeightedLord(pool) : pool[Math.floor(Math.random() * pool.length)];
+					const pickId = pool[Math.floor(Math.random() * pool.length)];
 					if (pickId) {
 						p.init(pickId);
 						used.add(pickId);

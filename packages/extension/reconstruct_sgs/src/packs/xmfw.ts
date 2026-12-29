@@ -38,6 +38,47 @@ function hasGongqiaoInSlot(player: Player, slot: string): boolean {
 	return player.getEquips(slot).some((c: Card) => c.storage?.diy_xmfw_gongqiao?.owner === player);
 }
 
+function isSingleTargetTrick(cardName: string): boolean {
+	if (!cardName || cardName === "wuxie") {
+		return false;
+	}
+	if (get.type(cardName) !== "trick") {
+		return false;
+	}
+	const info = lib.card[cardName];
+	if (!info || info.multitarget || info.notarget) {
+		return false;
+	}
+	if (info.selectTarget === -1 || info.selectTarget === 2) {
+		return false;
+	}
+	if (Array.isArray(info.selectTarget) && (info.selectTarget[1] > 1 || info.selectTarget[0] < 0)) {
+		return false;
+	}
+	return true;
+}
+
+function getAvailableJiqiaoTricks(player: Player, event?: any): string[] {
+	const exps: Card[] = player.getExpansions("diy_jiqiao") ?? [];
+	if (!exps.length) {
+		return [];
+	}
+	const used: string[] = Array.isArray(player.storage.diy_jiqiao_used) ? player.storage.diy_jiqiao_used : [];
+	const names: string[] = [];
+	for (const c of exps) {
+		const name = c.name;
+		if (!name || names.includes(name) || used.includes(name) || !isSingleTargetTrick(name)) {
+			continue;
+		}
+		const vcard = get.autoViewAs({ name, nature: c.nature, isCard: true }, []);
+		const ok = event?.filterCard ? event.filterCard(vcard, player, event) : player.hasUseTarget(vcard);
+		if (ok) {
+			names.push(name);
+		}
+	}
+	return names;
+}
+
 export const xmfwPack: PackBundle = {
 	sortKey: "reconstruct_sgs_xmfw",
 	sortName: "玄门方外",
@@ -63,11 +104,19 @@ export const xmfwPack: PackBundle = {
 			skills: ["diy_xmfw_gongqiao", "diy_xmfw_jingyi", "diy_xmfw_jujiang"],
 			img: "extension/reconstruct_sgs/image/character/diy_xmfw_majun.webp",
 		},
+		diy_xmfw_huangyueying: {
+			sex: "female",
+			group: "qun",
+			hp: 3,
+			skills: ["diy_jiqiao", "diy_linglong"],
+			img: "extension/reconstruct_sgs/image/character/diy_xmfw_huangyueying.webp",
+		},
 	},
 	characterTitle: {
 		diy_xmfw_zhangling: "天师",
 		diy_xmfw_zuoci: "玄化仙踪",
 		diy_xmfw_majun: "巨巧天下",
+		diy_xmfw_huangyueying: "机巧玲珑",
 	},
 	skill: {
 		diy_xmfw_wuwei: {
@@ -100,17 +149,28 @@ export const xmfwPack: PackBundle = {
 					.chooseControl(controls)
 					.set("prompt", "无为：选择一种花色，将该花色所有手牌当【无中生有】使用")
 					.set("ai", () => {
-						// 高手策略：先把能打出的红牌用完，再优先封掉手里只剩废牌的红桃/方片（封死敌方回合外闪/桃打伤害）或低价值花色
+						// 理想连招：优先用 1~2 张红牌（方片封闪、红桃封桃）化【无中生有】过牌并封死敌方保命花色；
+						// 耗掉的红牌牌名本身未用过，随后可直接被【道转】免费印出且不受封花色影响，再用黑牌/印牌斩杀
 						let best = controls[0];
 						let bestScore = -Infinity;
 						for (const s of suits) {
 							const sCards = handCards.filter(c => get.suit(c) === s);
 							const spentVal = sCards.reduce((acc, c) => acc + get.value(c, player), 0);
-							const usableLeft = sCards.filter(c => player.hasUseTarget(c) && player.getUseValue(c) > 0).length;
-							let score = 13 - spentVal - usableLeft * 4;
-							// 若红牌手里已无可用输出牌，封方片（禁闪）/红桃（禁桃）可配合后续摸牌与道转强杀敌方
-							if (usableLeft === 0 && (s === "diamond" || s === "heart")) {
-								score += 4;
+							const isRed = s === "diamond" || s === "heart";
+							let score = 15 - spentVal;
+							// 1~2 张换 2 张无中净不亏牌还能白嫖【道转】池与封花色
+							if (sCards.length <= 2) {
+								score += (3 - sCards.length) * 3.5;
+							}
+							if (isRed) {
+								// 方片封闪、红桃封桃，优先度拉满
+								score += s === "diamond" ? 6.5 : 5.5;
+							} else {
+								// 黑牌留着当主力输出（杀/顺/拆/决斗），除非手里只有 1 张废黑牌
+								const hasBlackAtk = sCards.some(c => get.tag(c, "damage") > 0 || ["shunshou", "guohe", "juedou"].includes(c.name));
+								if (hasBlackAtk) {
+									score -= 5;
+								}
 							}
 							if (score > bestScore) {
 								bestScore = score;
@@ -194,7 +254,15 @@ export const xmfwPack: PackBundle = {
 				},
 			},
 			ai: {
-				order: 2.5,
+				order(item, player) {
+					const lockedSuits: string[] = player.storage.diy_xmfw_wuwei_suits ?? [];
+					const handCards = player.getCards("h");
+					const hasRedToSeal = ["diamond", "heart"].some(
+						s => !lockedSuits.includes(s) && handCards.filter(c => get.suit(c) === s).length > 0 && handCards.filter(c => get.suit(c) === s).length <= 2
+					);
+					// 有 1~2 张红牌可化无中封花色时，必须在出杀/输出前先发动【无为】！
+					return hasRedToSeal ? 8.8 : 4.2;
+				},
 				result: {
 					player(player) {
 						const lockedSuits: string[] = player.storage.diy_xmfw_wuwei_suits ?? [];
@@ -207,19 +275,27 @@ export const xmfwPack: PackBundle = {
 						for (const s of suits) {
 							const sCards = handCards.filter(c => get.suit(c) === s);
 							const spentVal = sCards.reduce((acc, c) => acc + get.value(c, player), 0);
-							const usableLeft = sCards.filter(c => player.hasUseTarget(c) && player.getUseValue(c) > 0).length;
-							let score = 13 - spentVal - usableLeft * 4;
-							if (usableLeft === 0 && (s === "diamond" || s === "heart")) {
-								score += 4;
+							const isRed = s === "diamond" || s === "heart";
+							let score = 15 - spentVal;
+							if (sCards.length <= 2) {
+								score += (3 - sCards.length) * 3.5;
+							}
+							if (isRed) {
+								score += s === "diamond" ? 6.5 : 5.5;
+							} else {
+								const hasBlackAtk = sCards.some(c => get.tag(c, "damage") > 0 || ["shunshou", "guohe", "juedou"].includes(c.name));
+								if (hasBlackAtk) {
+									score -= 5;
+								}
 							}
 							if (score > bestScore) {
 								bestScore = score;
 							}
 						}
-						return bestScore > 0 ? 2 : 0;
+						return bestScore > 2 ? 2.5 : 0;
 					},
 				},
-				threaten: 1.7,
+				threaten: 1.9,
 			},
 		},
 		diy_xmfw_daozhuan: {
@@ -341,11 +417,11 @@ export const xmfwPack: PackBundle = {
 				},
 			},
 			ai: {
-				order: 6,
+				order: 7.8,
 				save: true,
 				respondSha: true,
 				respondShan: true,
-				threaten: 1.8,
+				threaten: 1.9,
 			},
 		},
 
@@ -354,6 +430,28 @@ export const xmfwPack: PackBundle = {
 			audio: "huashen",
 			global: "diy_huashen_other",
 			enable: "chooseToUse",
+			hiddenCard(player, name) {
+				const hsCards = player.getCards("h", c => c.storage?.diy_huashen?.owner === player);
+				if (!hsCards.length) {
+					return false;
+				}
+				const usedNames: string[] = player.storage.diy_huashen_used_names ?? [];
+				if (usedNames.includes(name) || !lib.inpile.includes(name)) {
+					return false;
+				}
+				const hasRed = hsCards.some(c => c.storage.diy_huashen.color === "red");
+				const hasBlack = hsCards.some(c => c.storage.diy_huashen.color === "black");
+				if (name === "tao" || name === "shan") {
+					return hasRed;
+				}
+				if (name === "jiu") {
+					return hasBlack;
+				}
+				if (name === "wuxie" || name === "sha") {
+					return hasRed || hasBlack;
+				}
+				return false;
+			},
 			marktext: "化",
 			intro: {
 				content(storage, player) {
@@ -644,8 +742,17 @@ export const xmfwPack: PackBundle = {
 									}
 									if (pool.length) {
 										const isAlly = get.attitude(player, target) > 0;
-										const allyRedPref = ["tao", "wuzhong", "shunshou", "guohe", "sha", "shan"];
-										const allyBlackPref = ["shunshou", "guohe", "jiu", "sha", "nanman", "wuxie"];
+										const isAllyTurn = _status.currentPhase === target;
+										const needSaveSelf = player.hp <= 1 || target.hp <= 1;
+										// 回合外传给队友优先给【桃】【无懈】【闪】保命救左慈；队友回合内优先给【无中】【顺手】【杀】爆发
+										const allyRedPref = needSaveSelf
+											? ["tao", "shan", "wuzhong", "shunshou", "sha", "guohe"]
+											: isAllyTurn
+												? ["wuzhong", "shunshou", "guohe", "sha", "tao", "shan"]
+												: ["tao", "shan", "wuzhong", "shunshou", "sha", "guohe"];
+										const allyBlackPref = isAllyTurn
+											? ["shunshou", "guohe", "jiu", "sha", "nanman", "wuxie"]
+											: ["wuxie", "shunshou", "guohe", "jiu", "sha", "nanman"];
 										const enemyPref = ["wuxie", "shan", "tiesuo", "jiedao", "taoyuan", "wugu"];
 										const bRes = await player
 											.chooseButton({
@@ -1353,11 +1460,391 @@ export const xmfwPack: PackBundle = {
 				threaten: 1.6,
 			},
 		},
+
+		// ================= 黄月英 =================
+		diy_jiqiao: {
+			audio: "jizhi",
+			marktext: "巧",
+			intro: {
+				name: "机巧",
+				content: "expansion",
+				markcount: "expansion",
+			},
+			onremove(player, skill) {
+				const cards = player.getExpansions(skill);
+				if (cards.length) {
+					player.loseToDiscardpile({ cards });
+				}
+			},
+			group: ["diy_jiqiao_place", "diy_jiqiao_toMark", "diy_jiqiao_equip", "diy_jiqiao_clear"],
+			subSkill: {
+				place: {
+					audio: "jizhi",
+					enable: "chooseToUse",
+					hiddenCard(player, name) {
+						return player.hasCard(c => get.type(c, "trick") === "trick" && c.name === name, "h");
+					},
+					filter(event, player) {
+						return player.hasCard(
+							c =>
+								get.type(c, "trick") === "trick" &&
+								event.filterCard(get.autoViewAs({ name: c.name, nature: c.nature, isCard: true }, []), player, event),
+							"h"
+						);
+					},
+					position: "h",
+					selectCard: 1,
+					filterCard(card, player) {
+						if (get.type(card, "trick") !== "trick") {
+							return false;
+						}
+						const vcard = get.autoViewAs({ name: card.name, nature: card.nature, isCard: true }, []);
+						const evt = get.event();
+						const backupFilter = evt._backup?.filterCard;
+						if (typeof backupFilter === "function") {
+							return backupFilter(vcard, player, evt);
+						}
+						return player.hasUseTarget(vcard);
+					},
+					viewAs(cards) {
+						if (!cards?.length) {
+							return null;
+						}
+						return {
+							name: cards[0].name,
+							nature: cards[0].nature,
+						};
+					},
+					prompt: "机巧：将一张锦囊牌置于武将牌上并视为使用之",
+					check(card) {
+						const player = get.player();
+						const cnt = player.getExpansions("diy_jiqiao").length;
+						const baseVal = player.getUseValue(card);
+						// 优先通过【机巧】打出锦囊叠加计数，尤其 < 5 时极高优先级
+						return baseVal + (cnt < 5 ? 6 : 2);
+					},
+					ai: {
+						order(item, player) {
+							const cnt = player.getExpansions("diy_jiqiao").length;
+							return cnt < 5 ? 9.4 : 8.2;
+						},
+						result: {
+							player: 1,
+						},
+					},
+				},
+				toMark: {
+					trigger: {
+						player: "useCardBefore",
+					},
+					forced: true,
+					popup: false,
+					filter(event) {
+						return event.skill === "diy_jiqiao_place" && Array.isArray(event.cards) && event.cards.length > 0;
+					},
+					async content(event, trigger, player) {
+						const toMark = trigger.cards.slice();
+						trigger.cards.length = 0;
+						if (trigger.card) {
+							trigger.card.isCard = true;
+						}
+						const next = player.addToExpansion(toMark, player, "giveAuto");
+						next.gaintag.add("diy_jiqiao");
+						await next;
+					},
+				},
+				equip: {
+					audio: "jizhi",
+					enable: "phaseUse",
+					filter(event, player) {
+						if (player.countCards("he", c => get.type(c) === "equip") === 0) {
+							return false;
+						}
+						return getAvailableJiqiaoTricks(player, event).length > 0;
+					},
+					async content(event, trigger, player) {
+						const names = getAvailableJiqiaoTricks(player);
+						if (!names.length) {
+							return;
+						}
+						const list: [string, string, string][] = names.map(n => ["trick", "", n]);
+						let chosenName = names[0];
+						if (list.length > 1) {
+							const bRes =
+								(await player
+									.chooseButton({
+										prompt: "机巧：选择要将装备牌转化使用的单目标锦囊牌（每回合每种牌名限一次）",
+										dialog: ui.create.dialog("机巧：选择转化的单目标锦囊", [list, "vcard"]),
+										ai(button) {
+											const [, , n] = button.link;
+											return player.getUseValue({ name: n, isCard: true }) + 1.5;
+										},
+									})
+									.forResult()) ?? {};
+							if (!bRes.bool || !bRes.links?.length) {
+								return;
+							}
+							chosenName = bRes.links[0][2];
+						}
+						const cRes =
+							(await player
+								.chooseCard({
+									position: "he",
+									selectCard: 1,
+									filterCard(card) {
+										return get.type(card) === "equip";
+									},
+									prompt: `机巧：选择一张装备牌当【${get.translation(chosenName)}】使用`,
+									ai(card) {
+										return 8 - get.value(card, player);
+									},
+								})
+								.forResult()) ?? {};
+						if (!cRes.bool || !cRes.cards?.length) {
+							return;
+						}
+						const equipCard: Card = cRes.cards[0];
+						const vcard = {
+							name: chosenName,
+							suit: get.suit(equipCard, player),
+							number: get.number(equipCard, player),
+							isCard: true,
+						};
+						const useRes =
+							(await player
+								.chooseUseTarget({
+									card: vcard,
+									cards: [equipCard],
+									addCount: false,
+									forced: false,
+									prompt: `机巧：选择目标使用【${get.translation(chosenName)}】`,
+								})
+								.forResult()) ?? {};
+						if (useRes.bool) {
+							if (!Array.isArray(player.storage.diy_jiqiao_used)) {
+								player.storage.diy_jiqiao_used = [];
+							}
+							player.storage.diy_jiqiao_used.add(chosenName);
+						}
+					},
+					ai: {
+						order: 8.6,
+						result: {
+							player(player) {
+								const names = getAvailableJiqiaoTricks(player);
+								let best = 0;
+								for (const n of names) {
+									const val = player.getUseValue({ name: n, isCard: true }) + 1.5;
+									if (val > best) {
+										best = val;
+									}
+								}
+								return best > 2 ? 1.8 : 0;
+							},
+						},
+					},
+				},
+				clear: {
+					trigger: {
+						global: ["phaseUseEnd", "phaseEnd"],
+					},
+					silent: true,
+					async content(event, trigger, player) {
+						player.storage.diy_jiqiao_used = [];
+					},
+				},
+			},
+			ai: {
+				threaten: 2.1,
+			},
+		},
+		diy_linglong: {
+			audio: "qicai",
+			locked: true,
+			group: [
+				"diy_linglong_init",
+				"diy_linglong_mod",
+				"diy_linglong_draw",
+				"diy_linglong_bagua",
+				"diy_linglong_recast",
+				"diy_linglong_directHit",
+			],
+			subSkill: {
+				init: {
+					audio: "qicai",
+					trigger: {
+						global: "phaseBefore",
+						player: "enterGame",
+					},
+					forced: true,
+					filter(event) {
+						return event.name !== "phase" || game.phaseNumber === 0;
+					},
+					async content(event, trigger, player) {
+						for (let i = 1; i <= 5; i++) {
+							if (!player.isDisabled(i)) {
+								await player.disableEquip(i);
+							}
+						}
+					},
+				},
+				mod: {
+					charlotte: true,
+					mod: {
+						targetInRange(card) {
+							if (get.type(card, "trick") === "trick") {
+								return true;
+							}
+						},
+						cardUsable(card, player, num) {
+							if (card.name === "sha" && player.getExpansions("diy_jiqiao").length >= 1) {
+								return num + 1;
+							}
+						},
+						maxHandcard(player, num) {
+							if (player.getExpansions("diy_jiqiao").length >= 3) {
+								return num + 3;
+							}
+						},
+					},
+				},
+				draw: {
+					audio: "jizhi",
+					trigger: {
+						player: "useCardAfter",
+					},
+					forced: true,
+					filter(event) {
+						return get.type(event.card, "trick") === "trick";
+					},
+					async content(event, trigger, player) {
+						await player.draw(1);
+					},
+				},
+				bagua: {
+					audio: "bagua",
+					trigger: {
+						player: ["chooseToRespondBefore", "chooseToUseBefore"],
+					},
+					filter(event, player) {
+						if (player.getExpansions("diy_jiqiao").length < 2) {
+							return false;
+						}
+						if (event.responded) {
+							return false;
+						}
+						if (player.hasSkillTag("unequip2")) {
+							return false;
+						}
+						if (event.getParent()?.player?.hasSkillTag?.("unequip", false, { name: event.getParent()?.card?.name, target: player })) {
+							return false;
+						}
+						return Boolean(event.filterCard(get.autoViewAs({ name: "shan" }, "unsure"), player, event));
+					},
+					check() {
+						return true;
+					},
+					prompt2: "玲珑（机巧≥2）：你可以进行判定，若结果为红色，视为你使用或打出一张【闪】",
+					async content(event, trigger, player) {
+						const { result } = (await player
+							.judge(card => (get.color(card) === "red" ? 1.5 : -0.5))
+							.set("judge2", res => res.bool)
+							.forResult()) ?? { result: undefined };
+						const jRes = result ?? {};
+						if (jRes.bool || jRes.color === "red") {
+							trigger.untrigger();
+							trigger.set("responded", true);
+							trigger.result = {
+								bool: true,
+								card: { name: "shan", isCard: true },
+								cards: [],
+							};
+						}
+					},
+					ai: {
+						respondShan: true,
+						skillTagFilter(player) {
+							return player.getExpansions("diy_jiqiao").length >= 2 && !player.hasSkillTag("unequip2");
+						},
+					},
+				},
+				recast: {
+					audio: "qicai",
+					trigger: {
+						player: ["phaseBegin", "phaseEnd"],
+					},
+					filter(event, player) {
+						return player.getExpansions("diy_jiqiao").length >= 4 && player.countCards("he") > 0;
+					},
+					async cost(event, trigger, player) {
+						const res =
+							(await player
+								.chooseCard({
+									position: "he",
+									selectCard: [1, Infinity],
+									prompt: "玲珑（机巧≥4）：你可以重铸任意张牌",
+									ai(card) {
+										if (get.type(card, "trick") === "trick") {
+											return 0;
+										}
+										if (card.name === "tao" || card.name === "jiu" || card.name === "wuxie") {
+											return 0;
+										}
+										if (card.name === "shan" && player.countCards("h", "shan") <= 1 && player.hp <= 2) {
+											return 0;
+										}
+										if (get.type(card) === "equip") {
+											return getAvailableJiqiaoTricks(player).length ? 1 : 6.5;
+										}
+										return 5.5 - get.value(card, player);
+									},
+								})
+								.forResult()) ?? {};
+						event.result = {
+							bool: Boolean(res.bool && res.cards?.length),
+							cards: res.cards?.slice() ?? [],
+						};
+					},
+					async content(event, trigger, player) {
+						if (event.cards?.length) {
+							await player.recast(event.cards);
+						}
+					},
+				},
+				directHit: {
+					audio: "qicai",
+					trigger: {
+						player: "useCard",
+					},
+					forced: true,
+					filter(event, player) {
+						return player.getExpansions("diy_jiqiao").length >= 5;
+					},
+					async content(event, trigger) {
+						trigger.directHit.addArray(game.players);
+					},
+				},
+			},
+			ai: {
+				threaten: 2.0,
+			},
+		},
 	},
 	translate: {
 		diy_xmfw_zhangling: "张陵",
 		diy_xmfw_zuoci: "左慈",
 		diy_xmfw_majun: "马钧",
+		diy_xmfw_huangyueying: "黄月英",
+		diy_jiqiao: "机巧",
+		diy_jiqiao_place: "机巧",
+		diy_jiqiao_equip: "机巧（装备）",
+		diy_jiqiao_info:
+			"你可以在合法时机将一张锦囊牌置于你的武将牌上（称为“机巧”），视为使用此牌；出牌阶段，你可以将一张装备牌当武将牌上已有的任意一张单目标锦囊牌使用（每回合每种牌名限一次）。",
+		diy_linglong: "玲珑",
+		diy_linglong_bagua: "玲珑（八卦）",
+		diy_linglong_recast: "玲珑（重铸）",
+		diy_linglong_info:
+			"锁定技，游戏开始时，你废除所有装备栏；你使用锦囊牌无距离限制。根据你武将牌上“机巧”牌的数量，你获得以下效果：≥0，你使用锦囊牌后摸一张牌；≥1，你出牌阶段使用【杀】的次数上限+1；≥2，你视为装备着【八卦阵】；≥3，你的手牌上限+3；≥4，回合开始或结束时，你可以重铸任意张牌；≥5，你使用的牌不能被响应。",
 		diy_xmfw_gongqiao: "工巧",
 		diy_xmfw_gongqiao_info:
 			"出牌阶段，你可以将手牌中一张与你装备区所有牌牌名均不同的非装备牌置入一个空置的装备栏，称为“工巧”牌；这些牌离开你的区域后，将之置入弃牌堆。",

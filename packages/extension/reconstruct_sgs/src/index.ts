@@ -12,13 +12,16 @@ import { whxhPack } from "./packs/whxh.ts";
 import { wzljPack } from "./packs/wzlj.ts";
 import { xjyhPack } from "./packs/xjyh.ts";
 import { wwqmPack } from "./packs/wwqm.ts";
+import { nmrqPack } from "./packs/nmrq.ts";
+import { qgjsPack } from "./packs/qgjs.ts";
+import { qxgjPack } from "./packs/qxgj.ts";
 import { installZeroTokenTactics } from "./ai_tactics.ts";
 import { installAiBrain } from "./ai_brain.ts";
 import { initPlatformUIPrecontent, initPlatformUIContent } from "./platform_ui/index.ts";
 
 export const type = "extension";
 
-const packs: PackBundle[] = [sftxPack, cbfjPack, cwwzPack, jbhcPack, xmfwPack, jhbfPack, dwhsPack, whxhPack, wzljPack, xjyhPack, wwqmPack, swylPack];
+const packs: PackBundle[] = [sftxPack, cbfjPack, cwwzPack, jbhcPack, xmfwPack, jhbfPack, dwhsPack, whxhPack, wzljPack, xjyhPack, wwqmPack, swylPack, nmrqPack, qgjsPack, qxgjPack];
 
 const character: Record<string, any> = {};
 const characterTitle: Record<string, string> = {};
@@ -64,6 +67,24 @@ Object.assign(skillTranslate, {
 	diy_wwqm_weimu_ignore: "幕",
 	diy_jhbf_tanbing: "探兵",
 	diy_wwqm_zhizhe: "智哲",
+	diy_jiqiao: "机巧",
+	diy_jianlian: "俭",
+	diy_luoshen: "洛神",
+	diy_wwqm_linked_exile: "连(移出)",
+	diy_danlie_disabled: "单烈",
+	diy_jhbf_mouduan_unequip: "谋断",
+	diy_wulie_sha: "武烈",
+	diy_wwqm_mengshi_buff: "猛士",
+	diy_wwqm_qimou_buff: "奇谋",
+	diy_wwqm_zhizhe_loop: "智哲",
+	diy_zhenhun_redirected: "镇魂",
+	diy_zhiyuan_thunder: "志远",
+	diy_swyl_huo_card: "惑",
+	diy_qgjs_beishuang: "霜",
+	diy_qgjs_shufen_card: "书愤",
+	diy_wwqm_en_card: "恩",
+	mo: "魔",
+	mo2: "魔",
 });
 
 export default function (): importExtensionConfig {
@@ -74,11 +95,22 @@ export default function (): importExtensionConfig {
 		content: function (config, pack) {
 			lib.characterSort.reconstruct_sgs = characterSort;
 			Object.assign(lib.characterTitle, characterTitle);
+			lib.group.add("mo");
+			lib.groupnature.mo = "mo";
+			lib.translate.mo = "魔";
+			lib.translate.mo2 = "魔";
 			installZeroTokenTactics();
 			installAiBrain();
 			initPlatformUIContent(packs);
 		},
 		precontent: function () {
+			if (typeof game.addGroup === "function") {
+				game.addGroup("mo", "魔", "魔", { color: "#8c1d18" });
+			}
+			lib.group.add("mo");
+			lib.groupnature.mo = "mo";
+			lib.translate.mo = "魔";
+			lib.translate.mo2 = "魔";
 			initPlatformUIPrecontent(packs);
 		},
 		config: {},
@@ -101,7 +133,7 @@ export default function (): importExtensionConfig {
 				skill,
 				translate: skillTranslate,
 			},
-			intro: "重构三国杀 — 支持多分栏与跨包同名武将的 DIY 扩展包（三分天下 / 赤壁焚江 / 曹魏望族 / 江表虎臣 / 玄门方外 / 季汉北伐 / 东吴后枢 / 五虎兴汉 / 五子良将 / 西晋英华 / 帷幄奇谋 / 神武英烈）",
+			intro: "重构三国杀 — 支持多分栏与跨包同名武将的 DIY 扩展包（三分天下 / 赤壁焚江 / 曹魏望族 / 江表虎臣 / 玄门方外 / 季汉北伐 / 东吴后枢 / 五虎兴汉 / 五子良将 / 西晋英华 / 帷幄奇谋 / 神武英烈 / 南蛮入侵 / 倾国绝色 / 群雄割据）",
 			author: "重构三国杀",
 			diskURL: "",
 			forumURL: "",

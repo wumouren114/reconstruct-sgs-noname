@@ -41,24 +41,25 @@ export const dwhsPack: PackBundle = {
 			marktext: "傲",
 			init(player) {
 				player.storage.diy_dwhs_aoxing_num = 4;
+				player.markSkill("diy_dwhs_aoxing");
 			},
 			intro: {
 				name: "傲行 · 牌堆顶",
 				markcount(storage, player) {
-					return player.storage.diy_dwhs_aoxing_num ?? 4;
+					return Math.max(1, player?.storage?.diy_dwhs_aoxing_num ?? 4);
 				},
 				mark(dialog, storage, player) {
-					const num = player.storage.diy_dwhs_aoxing_num ?? 4;
-					dialog.addText(`当前傲行可观看牌堆顶 ${num} 张牌`);
+					const num = Math.max(1, player?.storage?.diy_dwhs_aoxing_num ?? 4);
+					const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
+					dialog.addText(`当前傲行可观看牌堆顶 ${num} 张牌（当前牌堆顶 ${top.length} 张）`);
 					if (player === game.me) {
-						const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
 						if (top.length) {
-							dialog.addAuto([top, "card"]);
+							dialog.add([top, "card"]);
 						}
 					}
 				},
 				content(storage, player) {
-					const num = player.storage.diy_dwhs_aoxing_num ?? 4;
+					const num = Math.max(1, player?.storage?.diy_dwhs_aoxing_num ?? 4);
 					if (player === game.me) {
 						const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
 						return `当前傲行观看数：${num}<br>牌堆顶：${get.translation(top)}`;
@@ -68,13 +69,20 @@ export const dwhsPack: PackBundle = {
 			},
 			enable: ["chooseToUse", "chooseToRespond"],
 			filter(event, player) {
-				const num = player.storage.diy_dwhs_aoxing_num ?? 4;
+				const num = Math.max(1, player.storage.diy_dwhs_aoxing_num ?? 4);
 				const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
-				return top.some(c => get.type(c) !== "equip" && event.filterCard(c, player, event));
+				if (!top.length) {
+					return false;
+				}
+				if (top.some(c => get.type(c) !== "equip" && event.filterCard(c, player, event))) {
+					return true;
+				}
+				// 真人玩家在自己出牌阶段始终可点开【傲行】刷新查看当前牌堆顶 num 张牌
+				return player === game.me && event.type === "phase" && _status.currentPhase === player;
 			},
 			chooseButton: {
 				dialog(event, player) {
-					const num = player.storage.diy_dwhs_aoxing_num ?? 4;
+					const num = Math.max(1, player.storage.diy_dwhs_aoxing_num ?? 4);
 					const top = (Array.from(ui.cardPile.childNodes) as Card[]).slice(0, num);
 					return ui.create.dialog(`傲行：牌堆顶${num}张牌（可使用或打出其中的非装备牌）`, [top, "card"]);
 				},
@@ -111,8 +119,20 @@ export const dwhsPack: PackBundle = {
 					return `傲行：使用或打出牌堆顶的${get.translation(links[0])}`;
 				},
 			},
-			group: ["diy_dwhs_aoxing_damage", "diy_dwhs_aoxing_reset"],
+			group: ["diy_dwhs_aoxing_damage", "diy_dwhs_aoxing_reset", "diy_dwhs_aoxing_refresh"],
 			subSkill: {
+				refresh: {
+					trigger: {
+						player: ["useCardAfter", "drawAfter"],
+					},
+					silent: true,
+					async content(event, trigger, player) {
+						if (!player.storage.diy_dwhs_aoxing_num || player.storage.diy_dwhs_aoxing_num < 1) {
+							player.storage.diy_dwhs_aoxing_num = 4;
+						}
+						player.updateMark("diy_dwhs_aoxing");
+					},
+				},
 				damage: {
 					audio: "aocai",
 					trigger: {
@@ -481,7 +501,7 @@ export const dwhsPack: PackBundle = {
 					return false;
 				}
 				const usedSuits: string[] = player.storage.diy_dwhs_keshou_suits ?? [];
-				if (usedSuits.includes(suit)) {
+				if (usedSuits.length >= 2 || usedSuits.includes(suit)) {
 					return false;
 				}
 				if (event.player === player) {
@@ -818,7 +838,7 @@ export const dwhsPack: PackBundle = {
 						const maxOther = Math.max(...others.map(p => p.countCards("h")));
 						const diff = player.countCards("h") - maxOther;
 						if (diff > 0) {
-							await player.chooseToDiscard("h", diff, true);
+							await player.chooseToDiscard("h", diff, true, `谦逊：你的手牌数为全场唯一最多，须弃置${diff}张手牌`);
 						}
 					},
 				},
@@ -849,14 +869,7 @@ export const dwhsPack: PackBundle = {
 				}
 				let chosenTargets: Player[] = [];
 				if (x === 1) {
-					const { bool } =
-						(await player
-							.chooseBool("连营：是否摸一张牌并连接之？")
-							.set("ai", () => true)
-							.forResult()) ?? {};
-					if (!bool) {
-						return;
-					}
+					// 只失去最后 1 张手牌时自动摸 1 张并连接，无需弹窗确认
 					chosenTargets = [player];
 				} else {
 					const { bool, targets } =
@@ -935,14 +948,6 @@ export const dwhsPack: PackBundle = {
 			},
 			viewAsFilter(player) {
 				return player.hasCards("h", c => get.type(c, "trick") === "trick");
-			},
-			mod: {
-				selectTarget(card, player, range) {
-					if (card?.diy_zhanhuo_card) {
-						range[0] = 1;
-						range[1] = 1;
-					}
-				},
 			},
 			check(card) {
 				const player = get.player();
@@ -1060,7 +1065,7 @@ export const dwhsPack: PackBundle = {
 		diy_zhanhuo_recast: "绽火重铸",
 		diy_zhanhuo_fire: "绽火",
 		diy_zhanhuo_info:
-			"你可以将一张锦囊牌当仅能指定1个目标的【铁索连环】使用，或于出牌阶段重铸一张锦囊牌；每回合限一次，当你造成伤害时，你可以将此伤害改为火焰伤害。",
+			"你可以将一张锦囊牌当【铁索连环】使用或重铸（可横置至多两名角色）；每回合限一次，当你造成伤害时，你可以将此伤害改为火焰伤害。",
 		diy_dwhs_aoxing: "傲行",
 		diy_dwhs_aoxing_info:
 			"锁定技，牌堆顶4张牌于你的出牌阶段对你可见，回合外需要用牌时可观看；当你需要使用或打出牌时，可使用或打出其中的非装备牌。你造成或受到卡牌伤害后，你可以将其中任意张牌置于牌堆底，并令【傲行】观看数-1直至本回合结束（最低为1）。",
@@ -1072,7 +1077,7 @@ export const dwhsPack: PackBundle = {
 		diy_dwhs_qianxing_info: "锁定技，你成为拼点、横置、延时锦囊牌的目标时，取消之；你可以将重铸的任意张牌置于牌堆底。",
 		diy_dwhs_keshou: "恪守",
 		diy_dwhs_keshou_info:
-			"你使用手牌指定其他角色为目标或成为其他角色使用牌的目标后（每回合每种花色限一次），你可以重铸自己至多两张牌并废除一个装备栏（若已全部废除则仅重铸不触发后续效果）。若成功废除，按本次重铸原牌类型结算（X为该类型牌数）：含装备牌，令其弃置X张牌；含基本牌，你可使用这些被重铸的基本牌中的至多一张；含锦囊牌，横置至多X名角色，然后摸一张牌。",
+			"你使用手牌指定其他角色为目标或成为其他角色使用牌的目标后（每回合限两次且每种花色限一次），你可以重铸自己至多两张牌并废除一个装备栏（若已全部废除则仅重铸不触发后续效果）。若成功废除，按本次重铸原牌类型结算（X为该类型牌数）：含装备牌，令其弃置X张牌；含基本牌，你可使用这些被重铸的基本牌中的至多一张；含锦囊牌，横置至多X名角色，然后摸一张牌。",
 		diy_dwhs_shiju: "势举",
 		diy_dwhs_shiju_info:
 			"限定技，出牌阶段，你可以减1点体力上限对一名角色造成1点火焰伤害，然后恢复所有装备栏，并从牌堆或弃牌堆使用数量等于本回合你造成伤害值的装备牌。",

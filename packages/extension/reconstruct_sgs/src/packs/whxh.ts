@@ -63,8 +63,8 @@ export const whxhPack: PackBundle = {
 				}
 			},
 			mod: {
-				globalFrom(from, to, distance) {
-					if (from.getExpansions("diy_whxh_beishi").length > 0) {
+				globalTo(from, to, distance) {
+					if (to.getExpansions("diy_whxh_beishi").length > 0) {
 						return distance + 1;
 					}
 				},
@@ -194,8 +194,8 @@ export const whxhPack: PackBundle = {
 				},
 			},
 			ai: {
-				order: 7,
-				threaten: 1.8,
+				order: 8.5,
+				threaten: 1.9,
 			},
 		},
 		diy_whxh_zhanggong: {
